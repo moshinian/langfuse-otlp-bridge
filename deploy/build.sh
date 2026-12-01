@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 构建 Collector Bridge 镜像，并使用镜像内的 Collector 校验配置。
+# 构建 Collector 和 API 镜像，分别校验配置与应用装配。
 #
 # 用法：
 #   ./deploy/build.sh                                  # 构建并校验本地 dev 镜像
@@ -18,6 +18,7 @@ BRIDGE_VERSION="${BRIDGE_VERSION:-dev}"
   exit 1
 }
 image="${REGISTRY:+${REGISTRY}/}langfuse-otlp-bridge:${BRIDGE_VERSION}"
+api_image="${REGISTRY:+${REGISTRY}/}langfuse-otlp-bridge-api:${BRIDGE_VERSION}"
 
 echo "→ build ${image}"
 docker build -f deploy/Dockerfile.collector -t "$image" .
@@ -28,9 +29,15 @@ docker run --rm --network none \
   -e 'LANGFUSE_AUTHORIZATION=Basic dmFsaWRhdGU6dmFsaWRhdGU=' \
   "$image" validate --config=/etc/otelcol-contrib/config.yaml
 
+echo "→ build ${api_image}"
+docker build -f deploy/Dockerfile.api -t "$api_image" .
+docker run --rm --network none "$api_image" python -c \
+  'from bridge_api.app import create_app; create_app()'
+
 if [[ -n "${REGISTRY:-}" ]]; then
   docker push "$image"
-  echo "→ pushed ${image}"
+  docker push "$api_image"
+  echo "→ pushed ${image} and ${api_image}"
 fi
 
-echo "done: ${image}"
+echo "done: ${image} and ${api_image}"

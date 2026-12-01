@@ -10,7 +10,7 @@ pipeline {
     }
     parameters {
         choice(name: 'RELEASE_ACTION', choices: ['BUILD', 'DEPLOY'],
-               description: 'BUILD 构建校验并推送镜像；DEPLOY 构建后发布独立 Swarm 服务')
+               description: 'BUILD 构建校验并推送 API / Collector 镜像；DEPLOY 构建后发布独立 Stack')
     }
     environment {
         PUSH_REGISTRY = 'crpi-g8f4rddthb8kunvz.cn-shanghai.personal.cr.aliyuncs.com'
@@ -19,6 +19,9 @@ pipeline {
         SWARM_MANAGER = '172.18.0.150'
         WORKER_HOST = '172.18.0.160'
         WORKER_NODE = 'suuntotest-ai'
+        BRIDGE_CLOUD_NETWORK = 'suunto_net'
+        BRIDGE_PUBLISHED_PORT = '8443'
+        BRIDGE_CLOUD_AUTH_SERVICE = 'cloud-application-apiextension'
         CONTROL_DIR = '/workspace/langfuse-otlp-bridge-deploy'
     }
     stages {
@@ -67,7 +70,7 @@ cp "$BRIDGE_ENV_FILE" .bridge-release/runtime.env
 cp "$WORKER_KEY_FILE" .bridge-release/worker-key
 printf '%s' "$ACR_USERNAME" > .bridge-release/registry-user
 printf '%s' "$ACR_PASSWORD" > .bridge-release/registry-password
-printf '%s %s %s %s %s %s\n' "$BRIDGE_VERSION" "$SWARM_MANAGER" "$WORKER_HOST" "$WORKER_NODE" "$RUNTIME_REGISTRY" "$REGISTRY_NAMESPACE" > .bridge-release/release
+printf '%s %s %s %s %s %s %s %s %s\n' "$BRIDGE_VERSION" "$SWARM_MANAGER" "$WORKER_HOST" "$WORKER_NODE" "$RUNTIME_REGISTRY" "$REGISTRY_NAMESPACE" "$BRIDGE_CLOUD_NETWORK" "$BRIDGE_PUBLISHED_PORT" "$BRIDGE_CLOUD_AUTH_SERVICE" > .bridge-release/release
 '''
                     sshPublisher(continueOnError: false, failOnError: true,
                         publishers: [sshPublisherDesc(configName: 'Suunto-APP-Cloud-China',

@@ -8,8 +8,8 @@
 
 ```text
 SDK 自有 Agent 数据 ─┐
-                    ├→ 公网 HTTPS /v1/traces → Collector Bridge → 配置的 Langfuse
-App 自有埋点数据 ────┘       鉴权、限流          适配、转发
+                    ├→ 公网 HTTPS /telemetry/v1/traces → 业务网关 → bridge-api → Collector → Langfuse
+App 自有埋点数据 ────┘                         云鉴权       字段归一
 ```
 
 | 责任方 | 负责内容 |
@@ -17,7 +17,8 @@ App 自有埋点数据 ────┘       鉴权、限流          适配、�
 | SDK owner | SDK 内 Agent、模型请求、工具调用、消息、用量的采集；自身导出器、队列和生命周期 |
 | App owner | App 自有埋点、身份与会话上下文、其自有导出器；参与客户端鉴权接线 |
 | Bridge owner | OTLP 接收、厂商字段映射、Langfuse 项目路由与密钥、转发与服务指标 |
-| 运维 / 云平台 | 公网域名、证书、入口鉴权与限流、部署权限、网络连通、运行维护；与 Bridge owner 协作 |
+| Bridge owner / 运维 | 业务网关路由、HTTPS 入口、入口保护、部署与维护 |
+| 业务云 | 维护内网鉴权服务及其 Nacos 注册，提供集群网络访问条件 |
 
 SDK 和 App 可以独立上报；各自只采集所属范围。SDK 接入不以 App 新增重复业务埋点为前提。客户端如何取得现有用户身份和上报凭据，由对应 owner 使用已有能力落实。
 
@@ -33,17 +34,17 @@ SDK 和 App 可以独立上报；各自只采集所属范围。SDK 接入不以 
 | --- | --- |
 | 区域、环境 | 中国区；Bridge 独立部署，测试阶段借用阿里云 160 主机及其 Nacos / 业务云网络条件；目标 Langfuse 由服务端配置，生产独立确认 |
 | Langfuse 管理入口 | `https://test-ai-telemetry.suunto-operations.cn/auth/sign-in`；用于管理页面，不是 App 上报地址 |
-| 完整 traces URL | **待提供**：形式为 `https://<bridge-host>/v1/traces` |
-| 客户端鉴权 | 已确定入口调用业务云接口校验 App 上报凭据；接口地址、入站请求头名、与云侧 `STTAuthorization` 的映射及成功判定待确认，接线尚未实现 |
+| 完整 traces URL | `https://test-cloud-api.suunto-operations.cn/telemetry/v1/traces`；部署完成后进行网关联调 |
+| 客户端鉴权 | `STTAuthorization` 原样传入，不加 Bearer；API 从 Nacos 发现内网鉴权实例，HTTP 200 + JSON true 才接受，false 返回 401，发现或鉴权异常返回 503 |
 | 通道路由头 | 默认不要求；若入口需要，再明确名称和值，例如 `x-suunto-telemetry-channel` |
 | 身份与项目绑定 | 由服务端受信任配置确定，不能凭客户端 `user.id` 或标签授权 |
-| 请求体 / 单 span / 内容长度上限 | **待配置并实测** |
-| 请求速率与配额 | **待配置并实测**，包括限流响应及 `Retry-After` 行为 |
+| 请求体 / 单 span / 内容长度上限 | API 正文默认 1 MiB，公网限额待验收；单 span 和内容长度仍由采集方按契约控制 |
+| 请求速率与配额 | API 已有并发上限及超时，过载返回 503；用户速率配额和公网参数待确认 |
 | 压缩 | 首次联调不压缩；启用 gzip 前验证完整入口链路 |
 | 接受的数据范围与采样 | 测试用合成数据、100% 采样；实际内容开关、生产采样及超限策略由双方确认 |
 | 部署版本与支持人 | Bridge 镜像 / 配置版本、目标 Langfuse 版本、负责人，**待填写** |
 
-Langfuse 的登录页面和 `/api/public/otel/v1/traces` 均不是本契约的客户端上报地址。公网入口可以复用现有机器或网关，但必须把此处的路径路由到 Collector Bridge。
+Langfuse 的登录页面和 `/api/public/otel/v1/traces` 均不是本契约的客户端上报地址。公网 HTTPS 由现有业务网关提供，剥离 /telemetry 前缀后转到 Bridge API。网关该路径使用 anon，逐请求鉴权由 API 完成。Collector 不发布宿主机端口；网关配置与 API 部署需要共同完成验收。
 
 App 继续使用已有业务身份凭据，由入口调用云侧接口验证；凭据获取、刷新、失效及上报头名在联调前确认。上报凭据不包含 Langfuse 项目密钥，不写入 trace 或日志。缺失配置应停用上报并产生内容无关诊断，不切到其他区域。
 
@@ -51,7 +52,7 @@ App 继续使用已有业务身份凭据，由入口调用云侧接口验证；�
 
 | 项目 | 约定 |
 | --- | --- |
-| 方法与路径 | `POST /v1/traces`，使用 Bridge owner 给出的完整 HTTPS URL |
+| 方法与路径 | 公网 `POST /telemetry/v1/traces`；API 内部路径为 `/v1/traces` |
 | protobuf | `Content-Type: application/x-protobuf`；适用于现有 JVM / Android 导出器 |
 | JSON | `Content-Type: application/json`；适用于现有 iOS 导出器及联调 |
 | 请求消息 | `ExportTraceServiceRequest`，两种编码表达相同的 OTLP 数据 |
@@ -63,7 +64,7 @@ OTLP 的 JSON 不是任意业务 JSON，结构为 `resourceSpans → scopeSpans 
 优先使用平台已有 OTLP/HTTP exporter。若 exporter 支持标准环境变量：
 
 ```bash
-OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://<bridge-host>/v1/traces
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://test-cloud-api.suunto-operations.cn/telemetry/v1/traces
 OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf
 ```
 
@@ -88,7 +89,7 @@ traces 专用 endpoint 使用完整路径；通用 `OTEL_EXPORTER_OTLP_ENDPOINT`
 | Span 属性 | `suunto.trace.id` | 可选，SDK 自有回合关联 ID；不能替代 OTLP trace ID |
 | Span 属性 | `suunto.trace.tags` | 可选，字符串数组，如平台、产品、测试标识；建议每条 span 都携带 |
 
-同一 trace 的 user、session、环境和标签保持一致，并由客户端传播到各 span。Resource 随相应 `resourceSpans` 分组携带；Bridge 不根据其他 span 推断缺失身份。匿名场景可省略真实用户 ID，但应在验收时声明。
+同一 trace 的 user、session、环境和标签保持一致，并由客户端传播到各 span。Resource 随相应 `resourceSpans` 分组携带；Bridge 不根据其他 span 推断缺失身份。正文用户标识的省略不代表允许匿名上报，所有请求仍需有效的 `STTAuthorization`。
 
 一轮 Agent 执行对应一个 trace；多轮对话用 session 关联。示例结构：
 
@@ -193,8 +194,8 @@ python3 docs/examples/make_trace.py > /tmp/owner-trace.json
 trace ID 会输出到 stderr；JSON 包含 1 个根、1 个 Agent、2 个模型请求、1 个工具执行，共 5 个 span。取得真实 Bridge URL 与入口凭据后，在 Bash 中发送：
 
 ```bash
-export BRIDGE_TRACES_URL='https://<bridge-host>/v1/traces'
-export BRIDGE_AUTH_HEADER='<由 Bridge owner 提供的请求头名>'
+export BRIDGE_TRACES_URL='https://test-cloud-api.suunto-operations.cn/telemetry/v1/traces'
+export BRIDGE_AUTH_HEADER='STTAuthorization'
 # BRIDGE_AUTH_VALUE 通过受控方式注入当前环境，不把真实值写进文档或脚本。
 
 curl --silent --show-error --max-time 30 \

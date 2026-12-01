@@ -3,3 +3,13 @@
 凭证-*.md
 .git
 .bridge-release
+.venv
+.pytest_cache
+.ruff_cache
+**/__pycache__
+**/*.egg-info
+*.pem
+*.key
+.agents
+.codex
+.aws
