@@ -9,3 +9,9 @@ __pycache__/
 .codex/
 .aws/
 .bridge-release/
+.pytest_cache/
+.ruff_cache/
+build/
+*.egg-info/
+*.pem
+*.key

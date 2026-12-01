@@ -6,7 +6,7 @@ services:
     env_file: runtime.env
     networks:
       - bridge
-    # 云侧鉴权和入口接线前不发布宿主机端口。
+    # Collector 仅供 API 私网访问。
     deploy:
       replicas: 1
       placement:
@@ -20,6 +20,46 @@ services:
         condition: on-failure
         delay: 5s
 
+  api:
+    image: ${BRIDGE_API_IMAGE:?BRIDGE_API_IMAGE is required}
+    environment:
+      BRIDGE_COLLECTOR_ENDPOINT: http://bridge:4318/v1/traces
+      BRIDGE_COLLECTOR_HEALTH_URL: http://bridge:13133/
+      BRIDGE_CLOUD_AUTH_SERVICE: ${BRIDGE_CLOUD_AUTH_SERVICE:?cloud auth service is required}
+      BRIDGE_CLOUD_AUTH_PATH: /apiextension/api/agentdata/data/auth
+      NACOS_ADDRESS: ${NACOS_ADDRESS:-172.18.0.110:8848}
+      NACOS_NAMESPACE: ${NACOS_NAMESPACE:-test}
+      NACOS_GROUP: ${NACOS_GROUP:-DEFAULT_GROUP}
+      NACOS_REGISTER_ENABLED: "true"
+      NACOS_SERVICE_NAME: langfuse-otlp-bridge
+      NACOS_IP: ${NACOS_ADVERTISE_IP:?Nacos advertise IP is required}
+      NACOS_PORT: ${BRIDGE_PUBLISHED_PORT:-8443}
+    networks:
+      - bridge
+      - cloud
+    ports:
+      - target: 8443
+        published: ${BRIDGE_PUBLISHED_PORT:-8443}
+        protocol: tcp
+        mode: host
+    # 公网 HTTPS 由业务网关提供，网关经宿主机内网端口访问 API。
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname == ${WORKER_NODE:-suuntotest-ai}
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+    stop_grace_period: 60s
+
 networks:
   bridge:
     driver: overlay
+  cloud:
+    external: true
+    name: ${BRIDGE_CLOUD_NETWORK:?cloud network is required}

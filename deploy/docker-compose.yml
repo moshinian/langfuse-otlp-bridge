@@ -1,13 +1,34 @@
 name: langfuse-otlp-bridge
 
 services:
-  langfuse-otlp-bridge:
+  bridge:
     image: ${REGISTRY:+${REGISTRY}/}langfuse-otlp-bridge:${BRIDGE_VERSION:-dev}
     build:
       context: ..
       dockerfile: deploy/Dockerfile.collector
     env_file: ../.env
-    ports:
-      - "${BRIDGE_BIND_ADDRESS:-127.0.0.1}:4318:4318"
-      - "127.0.0.1:13133:13133"
     restart: unless-stopped
+
+  api:
+    image: ${REGISTRY:+${REGISTRY}/}langfuse-otlp-bridge-api:${BRIDGE_VERSION:-dev}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    environment:
+      BRIDGE_COLLECTOR_ENDPOINT: http://bridge:4318/v1/traces
+      BRIDGE_COLLECTOR_HEALTH_URL: http://bridge:13133/
+      BRIDGE_MAX_REQUEST_BYTES: ${BRIDGE_MAX_REQUEST_BYTES:-1048576}
+      BRIDGE_MAX_IN_FLIGHT: ${BRIDGE_MAX_IN_FLIGHT:-16}
+      BRIDGE_REQUEST_TIMEOUT: ${BRIDGE_REQUEST_TIMEOUT:-30}
+      BRIDGE_CLOUD_AUTH_SERVICE: ${BRIDGE_CLOUD_AUTH_SERVICE:-}
+      BRIDGE_CLOUD_AUTH_PATH: ${BRIDGE_CLOUD_AUTH_PATH:-/apiextension/api/agentdata/data/auth}
+      BRIDGE_CLOUD_AUTH_TIMEOUT: ${BRIDGE_CLOUD_AUTH_TIMEOUT:-3}
+      NACOS_ADDRESS: ${NACOS_ADDRESS:-}
+      NACOS_NAMESPACE: ${NACOS_NAMESPACE:-test}
+      NACOS_GROUP: ${NACOS_GROUP:-DEFAULT_GROUP}
+      NACOS_REGISTER_ENABLED: "false"
+    ports:
+      # 本地入口仅绑定 loopback；访问云实例仍需具备对应私网网络条件。
+      - "127.0.0.1:8443:8443"
+    restart: unless-stopped
+    stop_grace_period: 60s
