@@ -45,10 +45,10 @@ langfuse_otlp_bridge_test（从 main 读取 Jenkinsfile）
 
 ```dotenv
 LANGFUSE_TRACES_ENDPOINT=https://test-ai-telemetry.suunto-operations.cn/api/public/otel/v1/traces
-LANGFUSE_AUTHORIZATION="Basic <项目PublicKey:SecretKey的Base64编码>"
+LANGFUSE_AUTHORIZATION=Basic <项目PublicKey:SecretKey的Base64编码>
 ```
 
-凭据在 `suunto-ai-cn-test` 文件夹可见的存储中维护。Basic 值由目标 Langfuse 项目的 Public Key 与 Secret Key 拼成 `PublicKey:SecretKey` 后编码；网页登录密码不能用于 OTLP。原环境的项目密钥是否适用于新实例需另行核实。
+凭据在 `suunto-ai-cn-test` 文件夹可见的存储中维护。Basic 值由目标 Langfuse 项目的 Public Key 与 Secret Key 拼成 `PublicKey:SecretKey` 后编码；网页登录密码不能用于 OTLP。Swarm 的 `env_file` 会保留外层引号，鉴权值须按上例直接填写，不加引号；文件由 Docker 读取，不用 shell `source`。原环境的项目密钥是否适用于新实例需另行核实。
 
 实际密钥不进 Git、镜像、日志或构建归档。Jenkins 临时发布目录、跳板机和 Manager 上的运行配置 / registry 凭据在流程结束时清理；Worker 私钥仅交给跳板机，不发送给 Manager。运行环境由 Swarm 服务配置保存。
 
