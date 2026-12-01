@@ -24,7 +24,7 @@ docker build -f deploy/Dockerfile.collector -t "$image" .
 
 echo "→ validate Collector configuration"
 docker run --rm --network none \
-  -e LANGFUSE_TRACES_ENDPOINT=http://langfuse-web:3000/api/public/otel/v1/traces \
+  -e LANGFUSE_TRACES_ENDPOINT=https://langfuse.invalid/api/public/otel/v1/traces \
   -e 'LANGFUSE_AUTHORIZATION=Basic dmFsaWRhdGU6dmFsaWRhdGU=' \
   "$image" validate --config=/etc/otelcol-contrib/config.yaml
 
