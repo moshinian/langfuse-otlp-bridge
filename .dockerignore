@@ -2,3 +2,4 @@
 .env.*
 凭证-*.md
 .git
+.bridge-release
