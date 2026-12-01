@@ -6,11 +6,11 @@
 
 - OpenTelemetry Collector contrib `0.166.0`，单个镜像与服务 `langfuse-otlp-bridge`。
 - 接收 OTLP/HTTP JSON 和 protobuf，处理 observation 类型、标签、用量去重及 metadata。
-- Bridge 使用独立的 Compose 项目和网络，通过配置的 HTTP(S) 地址访问 Langfuse；可独立迁移到其他主机。
+- Jenkins 发布独立 Swarm Stack，单副本固定到配置的节点，通过 HTTP(S) 地址访问 Langfuse；可独立迁移。
 - 测试部署借用阿里云 160 主机及其访问 Nacos / 业务云的网络条件，生命周期独立于现有 Agent、Memory、MCP 等服务。
-- App 上报凭据由入口调用业务云接口验证；鉴权接线和 HTTPS 上报路由尚待完成，当前默认仅监听本机。
+- App 上报凭据由入口调用业务云接口验证；鉴权接线和 HTTPS 上报路由尚待完成，Swarm 默认不发布宿主机端口。
 
-当前 Jenkins 流水线为已验证的 SSH / Compose 发布原型。Job 约定从 `main` 拉取代码，开发分支为 `develop`；独立 Swarm Stack 发布改造将在本次 PR 合并后继续。
+Job 从 `main` 拉取代码，开发分支为 `develop`。复用现有 Publish over SSH 通道与 ACR，发布配置和 Stack 与 Agent 等业务项目分开。`deploy/docker-compose.yml` 保留用于本地联调。
 
 ## 构建
 
@@ -24,7 +24,7 @@ BRIDGE_VERSION=0.2.0 ./deploy/build.sh
 ## 文档
 
 - [构建、部署与验收](docs/deployment.md)
-- [Jenkins 流水线](Jenkinsfile)（独立 BUILD / DEPLOY）
+- [Jenkins 流水线](Jenkinsfile)（BUILD / DEPLOY）与 [Swarm Stack](deploy/stack.yml)
 - [SDK / App OTLP 接入契约](docs/otlp-integration.md)
 - [合成 trace 样例](docs/examples/make_trace.py)
 - [Collector 配置](config/collector-langfuse.yaml)

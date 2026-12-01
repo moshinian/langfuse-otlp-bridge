@@ -1,0 +1,25 @@
+version: '3.8'
+
+services:
+  bridge:
+    image: ${BRIDGE_IMAGE:?BRIDGE_IMAGE is required}
+    env_file: runtime.env
+    networks:
+      - bridge
+    # 云侧鉴权和入口接线前不发布宿主机端口。
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname == ${WORKER_NODE:-suuntotest-ai}
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 768M
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+
+networks:
+  bridge:
+    driver: overlay
