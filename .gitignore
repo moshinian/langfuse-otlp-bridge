@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+凭证-*.md
+__pycache__/
+*.py[cod]
+.venv/
+.agents/
+.codex/
+.aws/

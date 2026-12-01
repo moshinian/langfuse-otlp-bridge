@@ -1,0 +1,18 @@
+services:
+  langfuse-otlp-bridge:
+    image: ${REGISTRY:+${REGISTRY}/}langfuse-otlp-bridge:${BRIDGE_VERSION:-dev}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.collector
+    env_file: ../.env
+    networks:
+      - langfuse
+    ports:
+      - "4318:4318"
+      - "13133:13133"
+    restart: unless-stopped
+
+networks:
+  langfuse:
+    external: true
+    name: langfuse_default

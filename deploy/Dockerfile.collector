@@ -1,0 +1,6 @@
+FROM otel/opentelemetry-collector-contrib:0.166.0
+
+COPY config/collector-langfuse.yaml /etc/otelcol-contrib/config.yaml
+
+# 4318: OTLP/HTTP（protobuf 与 JSON 同一端点）；13133: health_check。
+EXPOSE 4318 13133
