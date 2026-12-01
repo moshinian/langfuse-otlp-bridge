@@ -8,7 +8,7 @@
 
 ```text
 SDK 自有 Agent 数据 ─┐
-                    ├→ 公网 HTTPS /v1/traces → Collector Bridge → 同机 Langfuse
+                    ├→ 公网 HTTPS /v1/traces → Collector Bridge → 配置的 Langfuse
 App 自有埋点数据 ────┘       鉴权、限流          适配、转发
 ```
 
@@ -31,7 +31,7 @@ SDK 和 App 可以独立上报；各自只采集所属范围。SDK 接入不以 
 
 | 参数 | 当前约定 / 待交付值 |
 | --- | --- |
-| 区域、环境 | 中国区；测试环境的 Bridge 与 Langfuse 在阿里云内同机部署，生产独立确认 |
+| 区域、环境 | 中国区；Bridge 独立部署，测试阶段借用阿里云 160 主机及其 Nacos / 业务云网络条件；目标 Langfuse 由服务端配置，生产独立确认 |
 | Langfuse 管理入口 | `https://test-ai-telemetry.suunto-operations.cn/auth/sign-in`；用于管理页面，不是 App 上报地址 |
 | 完整 traces URL | **待提供**：形式为 `https://<bridge-host>/v1/traces` |
 | 客户端鉴权 | 已确定入口调用业务云接口校验 App 上报凭据；接口地址、入站请求头名、与云侧 `STTAuthorization` 的映射及成功判定待确认，接线尚未实现 |
