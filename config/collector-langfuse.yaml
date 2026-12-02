@@ -2,7 +2,7 @@
 #
 # 构建与配置校验：deploy/build.sh。部署与验收：docs/deployment.md。
 # validate 只校验配置；目标实例上的字段改写、内容展示和用量需另行验收。
-# App 凭据由入口层验证和剥离，不放入 span；云侧鉴权接线尚未实现。
+# App 凭据由 Bridge API 经内网云服务验证，不转发给 Collector，也不放入 span。
 #
 # 本文件不含任何真实密钥。Authorization 与端点由部署系统以环境变量注入：
 #   LANGFUSE_TRACES_ENDPOINT  例：https://<langfuse-host>/api/public/otel/v1/traces
@@ -19,7 +19,7 @@ receivers:
         endpoint: 0.0.0.0:4318
         # 默认路径 /v1/traces。Android/JVM 发 application/x-protobuf，iOS 发
         # application/json，同一端点都收。设备不发 gRPC，因此不开 grpc 协议。
-        # 当前没有入站鉴权；部署时仅允许受控入口访问，避免绕过云侧鉴权。
+        # Collector 不执行入站鉴权；仅允许 Bridge API 访问，避免绕过云侧鉴权。
 
 processors:
   memory_limiter:

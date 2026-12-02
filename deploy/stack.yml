@@ -42,7 +42,7 @@ services:
         published: ${BRIDGE_PUBLISHED_PORT:-8443}
         protocol: tcp
         mode: host
-    # 公网 HTTPS 由业务网关提供，网关经宿主机内网端口访问 API。
+    # 公网 HTTPS 由独立域名反向代理提供，经宿主机内网 HTTP 端口访问 API。
     deploy:
       replicas: 1
       placement:
