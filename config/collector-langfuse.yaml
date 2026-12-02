@@ -67,9 +67,8 @@ processors:
           # ── R7 release（可选）──────────────────────────────────────
           # - set(attributes["langfuse.release"], resource.attributes["service.version"]) where resource.attributes["service.version"] != nil
 
-          # ── R8 内容兜底（按需：只在目标版本实测不渲染消息数组时启用）──
-          # - set(attributes["langfuse.observation.input"], attributes["gen_ai.input.messages"]) where attributes["gen_ai.input.messages"] != nil and attributes["langfuse.observation.input"] == nil
-          # - set(attributes["langfuse.observation.output"], attributes["gen_ai.output.messages"]) where attributes["gen_ai.output.messages"] != nil and attributes["langfuse.observation.output"] == nil
+          # R8 展示兼容由 bridge_service.langfuse_io 生成专用 input/output 属性。
+          # 不直接复制 gen_ai.*.messages：原始 parts 格式仍会触发 Langfuse compact 空白。
 
   batch:
     send_batch_size: 512

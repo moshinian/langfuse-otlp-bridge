@@ -38,7 +38,7 @@ SDK 和 App 可以独立上报；各自只采集所属范围。SDK 接入不以 
 | 客户端鉴权 | `STTAuthorization` 原样传入，不加 Bearer；API 从 Nacos 发现内网鉴权实例，HTTP 200 + JSON true 才接受，false 返回 401，发现或鉴权异常返回 503 |
 | 通道路由头 | 默认不要求；若入口需要，再明确名称和值，例如 `x-suunto-telemetry-channel` |
 | 身份与项目绑定 | 由服务端受信任配置确定，不能凭客户端 `user.id` 或标签授权 |
-| 请求体 / 单 span / 内容长度上限 | API 正文默认 1 MiB，公网限额待验收；单 span 和内容长度仍由采集方按契约控制 |
+| 请求体 / 单 span / 内容长度上限 | API 原始及展示适配后的正文均限制为默认 1 MiB，公网限额待验收；单 span 和内容长度仍由采集方按契约控制 |
 | 请求速率与配额 | API 已有并发上限及超时，过载返回 503；用户速率配额和公网参数待确认 |
 | 压缩 | 首次联调不压缩；启用 gzip 前验证完整入口链路 |
 | 接受的数据范围与采样 | 测试用合成数据、100% 采样；实际内容开关、生产采样及超限策略由双方确认 |
@@ -226,6 +226,29 @@ protobuf 接入方用自己的 OTLP exporter 发出等价数据，不将 JSON �
 | 切换与关闭 | 账号 / 区域切换不串数据；前后台切换与关闭不阻塞业务，丢弃可计数 |
 | 运行与维护 | Bridge 收取 / 导出 / 失败计数可核对；Langfuse 可查；Langfuse 密钥不进入客户端，内容和凭据不进入运行日志 |
 
-Langfuse 的列表 Input/Output、根 observation 内容、子 generation 内容分别核对。不能以“列表为空”直接推断未收到 trace，也不能以“有 trace”证明消息完整。不同版本展示与字段映射存在差异，Bridge owner 负责适配；例如当前 R8 内容兜底仍为注释，不能承诺已经生效。客户端继续遵守本文中立字段，不为页面差异新增厂商字段。参考 [Langfuse OTLP 接入说明](https://langfuse.com/integrations/native/opentelemetry)。
+Langfuse 的列表 Input/Output、根 observation 内容、子 generation 内容分别核对。不能以“列表为空”直接推断未收到 trace，也不能以“有 trace”证明消息完整。不同版本展示与字段映射存在差异，Bridge owner 负责适配；当前 API 的展示兼容会为 `parts` 消息补充 `langfuse.observation.input/output`，具体规则见下节；部署前线上仍使用旧版本。客户端继续遵守本文中立字段，不为页面差异新增厂商字段。参考 [Langfuse OTLP 接入说明](https://langfuse.com/integrations/native/opentelemetry)。
 
 owner 交付结果至少包含：组件与 exporter 版本、service.name、编码方式、场景、trace ID、HTTP / partial-success 结果、内容与用量核对结果、未覆盖项。文档样例通过只是协议联调证据，真实设备与目标 Langfuse 通过后才是端到端验收。
+
+
+## 9. Langfuse 列表展示兼容
+
+Langfuse 3.150.0 的列表 `compact` 接口只提取消息顶层 `content`，对仅有 `role + parts` 的标准消息可能返回空，完整详情仍有内容。Bridge API 在鉴权及请求体检查后添加派生的 `langfuse.observation.input/output`，不要求客户端发送厂商字段，也不修改原始 `gen_ai.input.messages` / `gen_ai.output.messages`。
+
+- 纯文本 parts 按顺序连接为 `content`，原有 role、parts、finish_reason 等字段完整保留。
+- 包含工具调用、图片或未知 part 时，`content` 使用完整 parts 的 JSON 字符串，便于列表查看；不丢弃结构化内容。
+- 已有消息 `content` 或已有 Langfuse input/output 属性时优先保留；没有消息、空 parts 或无法解析的消息不会生成内容。
+- JSON 与 protobuf 均支持；protobuf 使用官方生成的数据类型，保留未知字段。未发生适配的请求按原字节转发。原始与适配后请求体均受同一大小上限约束，超限返回 413。
+
+该功能需发布包含此改动的 API 镜像后生效，只影响新上报的数据，不回填历史 trace。已有内容的历史记录仍可在详情查看；本来未上报消息的记录不会自动产生输入输出。生产入口、鉴权和 Collector 导出方式保持现有配置。
+
+### 2026-12-02 发布前验证
+
+本地新展示转换函数 → 临时 Collector → 现有 Langfuse 3.150.0 的实际写入验证通过：
+
+| 编码 | trace ID | compact Input / Output |
+| --- | --- | --- |
+| JSON | `a4a64e4ab1fa4f7d99f1af92db4e45ec` | `请将 hello 转成大写。` / `HELLO` |
+| protobuf | `53ab3e794e7d427b9aa6c37a15222e2c` | `请将 hello 转成大写。` / `HELLO` |
+
+两条均包含 5 个 observation、84 tokens，原始 parts 与工具结构保留。86 项本地测试、Ruff、API / Collector 镜像构建和无网络配置 / 装配检查通过。此次验证未替换线上 Bridge，也未经过公网入口或真实云鉴权；新版本上线后仍需验证完整公网链路。临时 Collector 与 SSH 隧道已清理。

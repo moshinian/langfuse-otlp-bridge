@@ -87,6 +87,8 @@ curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' http:
 
 现阶段只维护一套部署配置，不区分 dev / test / production。默认镜像标签为 `latest`，可用 `BRIDGE_VERSION` 指定版本；Jenkins 继续使用提交号与构建号标记发布，便于回滚。现有 Nacos 命名空间 `test`、Jenkins 凭据及主机名称中的 test 是基础设施标识，沿用实际名称。
 
+展示兼容由 API 完成：为标准 `parts` 消息添加 Langfuse input/output 属性，原始消息保留。原始及适配后请求体均受 `BRIDGE_MAX_REQUEST_BYTES` 限制；需要发布新 API 镜像后生效，不回填旧记录。
+
 API 可配置 `BRIDGE_COLLECTOR_ENDPOINT`、`BRIDGE_COLLECTOR_HEALTH_URL`、`BRIDGE_MAX_REQUEST_BYTES`（默认 1048576）、`BRIDGE_MAX_IN_FLIGHT`（默认 16）、`BRIDGE_REQUEST_TIMEOUT`（默认 30 秒）。本地 Compose 可调整这些保护参数及下述云鉴权配置，不向 API 注入 Langfuse 密钥。
 
 直接运行 API：
@@ -169,7 +171,7 @@ docker service logs --tail 100 langfuse-otlp-bridge_api
 
 1. 当前 R4 要求请求级 span 和用量，先确认接入方满足第 5.2 节的用量口径。
 2. 使用 [make_trace.py](examples/make_trace.py) 及实际 protobuf exporter 验证 ID、层级、字段改写、消息、工具与用量。合成样例去重后合计 84 tokens。
-3. 验证目标 Langfuse 的项目密钥、OTLP 接口和实际 trace 可见性，确认 ingestion v4 支持；R7 / R8 当前保持注释。
+3. 验证目标 Langfuse 的项目密钥、OTLP 接口和实际 trace 可见性，确认 ingestion v4 支持；R7 保持注释；输入输出展示兼容由 API 处理，详见接入文档第 9 节。
 4. 云鉴权和公网 JSON 链路已验证，可开展 App 联调；继续验证超时、过载及防绕过行为。
 5. 使用双端真实 App / SDK 构建验收完整回合，记录版本、trace ID、HTTP / partial-success 和内容核对结果。
 

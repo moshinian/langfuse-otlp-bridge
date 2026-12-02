@@ -6,6 +6,7 @@
 
 - OpenTelemetry Collector contrib `0.166.0` 保留为数据处理服务，新增轻量 `bridge_service` HTTP 入口。
 - 接收 OTLP/HTTP JSON 和 protobuf，处理 observation 类型、标签、用量去重及 metadata。
+- API 为 `parts` 消息生成 Langfuse 专用输入输出，兼容列表摘要显示；原始 `gen_ai.*` 消息保留，SDK/App 无需改变上报格式。此兼容改动需经后续发布生效。
 - Jenkins 构建 API / Collector 两个镜像，独立 Swarm Stack 中各一个副本；通过配置的地址访问 Langfuse，可同机部署和独立迁移。
 - 部署目标为阿里云 161 主机，通过原 Jenkins 流程发布；生命周期独立于现有 Agent、Memory、MCP 等服务。
 - API 通过 Nacos 发现业务云鉴权服务，再经集群内网校验 STTAuthorization；只有 HTTP 200 且 JSON true 才转发。无效凭据返回 401，发现或鉴权异常返回 503。未配置鉴权服务时保持拒收。
