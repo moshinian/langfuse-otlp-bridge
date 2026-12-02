@@ -6,8 +6,8 @@ import httpx
 import pytest
 from google.rpc.status_pb2 import Status
 
-from bridge_api.app import create_app
-from bridge_api.config import Settings
+from bridge_service.app import create_app
+from bridge_service.config import Settings
 
 HEADERS = {"Content-Type": "application/json", "STTAuthorization": "test-credential"}
 
@@ -198,7 +198,7 @@ def test_shared_client_credentials_are_not_forwarded():
 
 
 def test_oversized_collector_response_is_rejected(monkeypatch):
-    monkeypatch.setattr("bridge_api.forwarder.MAX_RESPONSE_BYTES", 4)
+    monkeypatch.setattr("bridge_service.forwarder.MAX_RESPONSE_BYTES", 4)
 
     async def scenario():
         async with running(

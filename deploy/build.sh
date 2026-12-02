@@ -2,7 +2,7 @@
 # 构建 Collector 和 API 镜像，分别校验配置与应用装配。
 #
 # 用法：
-#   ./deploy/build.sh                                  # 构建并校验本地 dev 镜像
+#   ./deploy/build.sh                                  # 构建并校验默认 latest 镜像
 #   BRIDGE_VERSION=0.2.0 ./deploy/build.sh               # 指定发布版本
 #   REGISTRY=acr.example.com/ns BRIDGE_VERSION=0.2.0 \
 #     ./deploy/build.sh                                # 校验通过后推送（先 docker login）
@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-BRIDGE_VERSION="${BRIDGE_VERSION:-dev}"
+BRIDGE_VERSION="${BRIDGE_VERSION:-latest}"
 [[ "$BRIDGE_VERSION" =~ ^[0-9A-Za-z_][0-9A-Za-z._-]{0,127}$ ]] || {
   echo "invalid BRIDGE_VERSION: $BRIDGE_VERSION" >&2
   exit 1
@@ -30,9 +30,9 @@ docker run --rm --network none \
   "$image" validate --config=/etc/otelcol-contrib/config.yaml
 
 echo "→ build ${api_image}"
-docker build -f deploy/Dockerfile.api -t "$api_image" .
+docker build -f deploy/Dockerfile.bridge -t "$api_image" .
 docker run --rm --network none "$api_image" python -c \
-  'from bridge_api.app import create_app; create_app()'
+  'from bridge_service.app import create_app; create_app()'
 
 if [[ -n "${REGISTRY:-}" ]]; then
   docker push "$image"

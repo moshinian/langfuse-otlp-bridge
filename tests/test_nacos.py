@@ -1,8 +1,8 @@
 import asyncio
 from unittest.mock import AsyncMock
 
-from bridge_api import nacos
-from bridge_api.config import Settings
+from bridge_service import nacos
+from bridge_service.config import Settings
 
 
 def test_registration_follows_readiness_and_deregisters_on_shutdown(monkeypatch):

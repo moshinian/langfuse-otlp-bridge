@@ -2,7 +2,7 @@ name: langfuse-otlp-bridge
 
 services:
   bridge:
-    image: ${REGISTRY:+${REGISTRY}/}langfuse-otlp-bridge:${BRIDGE_VERSION:-dev}
+    image: ${REGISTRY:+${REGISTRY}/}langfuse-otlp-bridge:${BRIDGE_VERSION:-latest}
     build:
       context: ..
       dockerfile: deploy/Dockerfile.collector
@@ -10,10 +10,10 @@ services:
     restart: unless-stopped
 
   api:
-    image: ${REGISTRY:+${REGISTRY}/}langfuse-otlp-bridge-api:${BRIDGE_VERSION:-dev}
+    image: ${REGISTRY:+${REGISTRY}/}langfuse-otlp-bridge-api:${BRIDGE_VERSION:-latest}
     build:
       context: ..
-      dockerfile: deploy/Dockerfile.api
+      dockerfile: deploy/Dockerfile.bridge
     environment:
       BRIDGE_COLLECTOR_ENDPOINT: http://bridge:4318/v1/traces
       BRIDGE_COLLECTOR_HEALTH_URL: http://bridge:13133/
