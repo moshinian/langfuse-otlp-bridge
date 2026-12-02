@@ -17,7 +17,7 @@ langfuse_otlp_bridge_test（从 main 读取 Jenkinsfile）
 
 API 通过 Nacos 发现内网鉴权实例。当前鉴权服务位于 `suunto_net`（172.31.0.0/24）；只连项目自己的 overlay 网络无法访问这些实例，因此 API 同时连接项目网络与该集群网络，Collector 仍仅连接项目网络。不依赖 Agent、Memory 或 MCP 的服务与配置，也不修改集群网络。
 
-API 的容器端口为 8443（HTTP），发布宿主机端口默认也是 8443。公网 HTTPS 由现有业务网关承担。API 在真实鉴权函数已装配、Collector 健康时注册 `langfuse-otlp-bridge → 172.18.0.161:8443`；未就绪或退出时注销。`/healthz` 为进程存活，`/readyz` 为 API 就绪，部署脚本检查后者。就绪检查不使用真实用户凭证，不保证每次业务云鉴权成功；实际请求仍逐次发现与鉴权，失败则拒收。
+API 的容器端口为 8443（HTTP），发布宿主机端口默认也是 8443。公网 HTTPS 由独立域名的反向代理承担，转发到 `http://172.18.0.161:8443`，不经过业务 Gateway。API 在真实鉴权函数已装配、Collector 健康时注册 `langfuse-otlp-bridge → 172.18.0.161:8443`；未就绪或退出时注销。`/healthz` 为进程存活，`/readyz` 为 API 就绪，部署脚本检查后者。就绪检查不使用真实用户凭证，不保证每次业务云鉴权成功；实际请求仍逐次发现与鉴权，失败则拒收。
 
 ## 2. Jenkins Job 和配置
 
@@ -63,7 +63,7 @@ LANGFUSE_AUTHORIZATION=Basic <项目PublicKey:SecretKey的Base64编码>
 
 公网 push 与 VPC pull 沿用现有 ACR。主机、节点、registry 和本项目控制目录集中在 Jenkinsfile 的 environment 段；后续换机器修改这些部署配置和对应 SSH 凭据即可，不改 Collector 或其他业务项目。
 
-部署检查构建 / 配置、Swarm 任务收敛及两个进程存活。API 就绪与进程存活分开，当前默认未就绪；检查成功不代表真实鉴权或 Langfuse 写入成功。第一阶段代码变更不等于 Jenkins 或云侧已经执行发布。
+部署检查构建 / 配置、Swarm 任务收敛及两个进程存活。API 就绪与进程存活分开，未配置鉴权服务时未就绪；部署检查成功不代表真实鉴权或 Langfuse 写入成功，需另外完成端到端验收。当前发布与验收记录见第 6 节。
 
 ## 4. 本地构建与联调
 
@@ -87,6 +87,8 @@ curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' http:
 
 现阶段只维护一套部署配置，不区分 dev / test / production。默认镜像标签为 `latest`，可用 `BRIDGE_VERSION` 指定版本；Jenkins 继续使用提交号与构建号标记发布，便于回滚。现有 Nacos 命名空间 `test`、Jenkins 凭据及主机名称中的 test 是基础设施标识，沿用实际名称。
 
+展示兼容由 API 完成：为标准 `parts` 消息添加 Langfuse input/output 属性，原始消息保留。原始及适配后请求体均受 `BRIDGE_MAX_REQUEST_BYTES` 限制；需要发布新 API 镜像后生效，不回填旧记录。
+
 API 可配置 `BRIDGE_COLLECTOR_ENDPOINT`、`BRIDGE_COLLECTOR_HEALTH_URL`、`BRIDGE_MAX_REQUEST_BYTES`（默认 1048576）、`BRIDGE_MAX_IN_FLIGHT`（默认 16）、`BRIDGE_REQUEST_TIMEOUT`（默认 30 秒）。本地 Compose 可调整这些保护参数及下述云鉴权配置，不向 API 注入 Langfuse 密钥。
 
 直接运行 API：
@@ -106,32 +108,24 @@ Dockerfile 使用 Python 3.12，先用 `--only-binary=:all:` 安装 `requirement
 
 Nacos 配置名沿用参考项目：`NACOS_REGISTER_ENABLED`、`NACOS_ADDRESS`、`NACOS_NAMESPACE`、`NACOS_GROUP`、`NACOS_SERVICE_NAME`、`NACOS_IP`、`NACOS_PORT`。Swarm 启用注册，namespace=test、group=DEFAULT_GROUP、service_name=langfuse-otlp-bridge。注册和云鉴权使用同一组 Nacos 地址、命名空间与分组。禁止多个 worker 同时持有同一 IP/端口注册记录。本地 Compose 不启用注册，也不自动接入集群网络，内网联调需要相应网络条件。
 
-Jenkinsfile 集中维护 `BRIDGE_CLOUD_NETWORK=suunto_net`、`BRIDGE_PUBLISHED_PORT=8443`、`BRIDGE_CLOUD_AUTH_SERVICE=cloud-application-apiextension` 及目标节点。发布时把宿主机内网 IP 作为注册地址传入 Stack；不会把临时容器 IP 写死。迁移环境时调整这些参数及 Nacos 地址、命名空间和分组。确认发布端口未占用，外部网络已存在，且网关能连接宿主机内网端口；API 向鉴权实例出站只走集群网络。
+Jenkinsfile 集中维护 `BRIDGE_CLOUD_NETWORK=suunto_net`、`BRIDGE_PUBLISHED_PORT=8443`、`BRIDGE_CLOUD_AUTH_SERVICE=cloud-application-apiextension` 及目标节点。发布时把宿主机内网 IP 作为注册地址传入 Stack；不会把临时容器 IP 写死。迁移环境时调整这些参数及 Nacos 地址、命名空间和分组。确认发布端口未占用，外部网络已存在，且 HTTPS 反向代理能连接宿主机内网端口；API 向鉴权实例出站只走集群网络。
 
-### 业务网关配置（用户维护）
+### 当前公网入口（运维维护）
 
-在 `test / DEFAULT_GROUP / cloud-api-gateway.yml` 的 `spring.cloud.gateway.routes` 中增加：
-
-```yaml
-- id: langfuse-otlp-bridge-route
-  uri: lb://langfuse-otlp-bridge
-  predicates:
-    - Path=/telemetry/v1/traces
-    - Method=POST
-  filters:
-    - StripPrefix=1
-  metadata:
-    response-timeout: 60000
+```text
+客户端：POST https://test-ai-telemetry-bridge.suunto-operations.cn/v1/traces
+  → 独立域名 HTTPS 反向代理
+  → http://172.18.0.161:8443/v1/traces
+  → Bridge 云鉴权 → Collector → Langfuse
 ```
 
-在 `application.auth-config` 现有路径规则列表中、兜底规则前添加：
+转发保留 `/v1/traces` 路径、请求正文、Content-Type 和 STTAuthorization，不需要剥离路径前缀。TLS 在反向代理终止，8443 上游使用 HTTP。Bridge 逐请求校验凭据，Collector 不直接对公网开放。
 
-```yaml
-- path: /telemetry/v1/traces
-  rule: anon
-```
+公网 `/healthz` 已验证返回 200 和 `{"status":"ok"}`，按当前约定保持可访问；它仅表示 API 进程存活。`/` 返回 404，不提供管理页面。公网 `/readyz` 是否开放尚未验证，部署探活仍使用内网地址。
 
-公网地址为 `https://test-cloud-api.suunto-operations.cn/telemetry/v1/traces`。网关负责 HTTPS 和路由，Bridge 原样获取 `STTAuthorization`，通过内网云接口完成鉴权。网关的 2 MiB 正文上限仍由 API 更小的 1 MiB 上限进一步约束。只配置路由而没有可用注册实例时，网关可能返回 503；需结合 Nacos 实例及 API 就绪状态核查。
+API 请求体默认上限为 1 MiB，并发上限为 16；反向代理的正文限制、超时和流量控制参数以运维实际配置为准，当前未做容量压测。
+
+旧业务网关入口为 `https://test-cloud-api.suunto-operations.cn/aitelemetry/v1/traces`，历史路由通过 Nacos 转发并剥离 `/aitelemetry` 前缀。该入口尚未下线，客户端切换后再协调清理；新增接入统一使用独立域名。旧文档中的 `/telemetry/v1/traces` 不是有效入口。
 
 ## 5. 运行和回滚
 
@@ -165,12 +159,20 @@ docker service logs --tail 100 langfuse-otlp-bridge_api
 
 ## 6. 端到端验收与环境记录
 
-Stack 发布成功后，再独立完成接入文档第 8 节验收：
+### 2026-12-02 已完成的发布与服务端验收
+
+- [Jenkins #4](https://pipeline.suunto.cn/job/suunto-ai-cn-test/job/langfuse_otlp_bridge_test/4/) 的 DEPLOY 成功，发布提交 `d4601829a727e2fba6bda4fd0cb7256fa44feaa2`，API / Collector 镜像版本均为 `d4601829a727-4`。
+- 两个服务均运行在 161，并配置 `node.labels.workload == ai-observability`；API 内网 `/healthz`、`/readyz` 和 Collector 健康检查均返回 200。
+- Nacos 仅保留健康实例 `172.18.0.161:8443`，160 上本项目旧容器已停止，未改动其他项目服务。
+- 新公网域名的 HTTPS、缺失 / 无效凭据返回 401、有效凭据合成 JSON 上报返回 200 均已验证，OTLP 响应为 `{"partialSuccess":{}}`。
+- trace `0a848a93d9a644b7bf801f8e2cb84abe` 已在 Langfuse 查询确认：5 个 observation（CHAIN、AGENT、TOOL、2 个 GENERATION），合计 84 tokens。
+
+以上证明当前服务端链路可用，不替代真实设备、protobuf 经新域名、故障场景和容量验收。完整验收继续按接入文档第 8 节执行：
 
 1. 当前 R4 要求请求级 span 和用量，先确认接入方满足第 5.2 节的用量口径。
 2. 使用 [make_trace.py](examples/make_trace.py) 及实际 protobuf exporter 验证 ID、层级、字段改写、消息、工具与用量。合成样例去重后合计 84 tokens。
-3. 验证目标 Langfuse 的项目密钥、OTLP 接口和实际 trace 可见性，确认 ingestion v4 支持；R7 / R8 当前保持注释。
-4. 接入云侧鉴权和公网路由，验证缺失 / 无效凭据、超时、限流及防绕过行为，再开放 App 联调。
+3. 验证目标 Langfuse 的项目密钥、OTLP 接口和实际 trace 可见性，确认 ingestion v4 支持；R7 保持注释；输入输出展示兼容由 API 处理，详见接入文档第 9 节。
+4. 云鉴权和公网 JSON 链路已验证，可开展 App 联调；继续验证超时、过载及防绕过行为。
 5. 使用双端真实 App / SDK 构建验收完整回合，记录版本、trace ID、HTTP / partial-success 和内容核对结果。
 
 Langfuse 内网管理入口为 <http://172.18.0.161:3000/auth/sign-in>；本地浏览器通过 SSH 转发访问。它不是 App 的上报 URL，旧的 test-ai-telemetry 域名已停用。

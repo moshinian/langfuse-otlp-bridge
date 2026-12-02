@@ -2,13 +2,13 @@
 
 契约版本：1.0；部署说明更新于 2026-12-02。实现选型：OpenTelemetry Collector Bridge。构建、启动与服务验收见 [部署文档](deployment.md)。
 
-**用途：双方按此文档开发和联调。公网接入参数表填齐、联合验收通过后，再作为正式接入说明。** 本文定义目标接入契约，不表示现有 SDK 已采集全部内容，也不表示公网服务已经上线。
+**用途：双方按此文档开发和联调。** 当前公网入口已上线，合成 JSON trace 的鉴权、接收和 Langfuse 查询已验证；现有 SDK 的采集完整性、真实设备和 protobuf 经新域名上报仍需联合验收。
 
 ## 1. 责任边界
 
 ```text
 SDK 自有 Agent 数据 ─┐
-                    ├→ 公网 HTTPS /telemetry/v1/traces → 业务网关 → bridge_service → Collector → Langfuse
+                    ├→ 公网 HTTPS /v1/traces → 独立域名反向代理 → bridge_service → Collector → Langfuse
 App 自有埋点数据 ────┘                         云鉴权       字段归一
 ```
 
@@ -17,7 +17,7 @@ App 自有埋点数据 ────┘                         云鉴权       �
 | SDK owner | SDK 内 Agent、模型请求、工具调用、消息、用量的采集；自身导出器、队列和生命周期 |
 | App owner | App 自有埋点、身份与会话上下文、其自有导出器；参与客户端鉴权接线 |
 | Bridge owner | OTLP 接收、厂商字段映射、Langfuse 项目路由与密钥、转发与服务指标 |
-| Bridge owner / 运维 | 业务网关路由、HTTPS 入口、入口保护、部署与维护 |
+| Bridge owner / 运维 | HTTPS 反向代理、入口保护、部署与维护 |
 | 业务云 | 维护内网鉴权服务及其 Nacos 注册，提供集群网络访问条件 |
 
 SDK 和 App 可以独立上报；各自只采集所属范围。SDK 接入不以 App 新增重复业务埋点为前提。客户端如何取得现有用户身份和上报凭据，由对应 owner 使用已有能力落实。
@@ -26,25 +26,25 @@ SDK 和 App 可以独立上报；各自只采集所属范围。SDK 接入不以 
 
 客户端只依赖中立 OTLP，不发送 `langfuse.*` / `braintrust.*`，不持有 Langfuse public/secret key，不选择 Langfuse 项目。本文的 `suunto.*` 是双方约定的扩展，非 OTel 标准字段。
 
-## 2. 接入参数：Bridge owner 在开放联调前填写
+## 2. 当前接入参数
 
 现阶段只维护一套接入参数，不区分环境；凭据通过受控渠道发放，不填进文档。
 
 | 参数 | 当前约定 / 待交付值 |
 | --- | --- |
 | 部署位置 | 中国区；Bridge 独立部署于阿里云 161 主机，使用既有 Nacos / 业务云网络；目标 Langfuse 由服务端配置 |
-| Langfuse 管理入口 | `https://test-ai-telemetry.suunto-operations.cn/auth/sign-in`；用于管理页面，不是 App 上报地址 |
-| 完整 traces URL | `https://test-cloud-api.suunto-operations.cn/telemetry/v1/traces`；部署完成后进行网关联调 |
+| Langfuse 管理入口 | `http://172.18.0.161:3000/auth/sign-in`；内网管理页面，本地通过 SSH 转发访问，不是 App 上报地址 |
+| 完整 traces URL | `https://test-ai-telemetry-bridge.suunto-operations.cn/v1/traces`；已通过合成 JSON trace 服务端验收 |
 | 客户端鉴权 | `STTAuthorization` 原样传入，不加 Bearer；API 从 Nacos 发现内网鉴权实例，HTTP 200 + JSON true 才接受，false 返回 401，发现或鉴权异常返回 503 |
 | 通道路由头 | 默认不要求；若入口需要，再明确名称和值，例如 `x-suunto-telemetry-channel` |
 | 身份与项目绑定 | 由服务端受信任配置确定，不能凭客户端 `user.id` 或标签授权 |
-| 请求体 / 单 span / 内容长度上限 | API 正文默认 1 MiB，公网限额待验收；单 span 和内容长度仍由采集方按契约控制 |
+| 请求体 / 单 span / 内容长度上限 | API 原始及展示适配后的正文均限制为默认 1 MiB，公网限额待验收；单 span 和内容长度仍由采集方按契约控制 |
 | 请求速率与配额 | API 已有并发上限及超时，过载返回 503；用户速率配额和公网参数待确认 |
 | 压缩 | 首次联调不压缩；启用 gzip 前验证完整入口链路 |
 | 接受的数据范围与采样 | 测试用合成数据、100% 采样；实际内容开关、生产采样及超限策略由双方确认 |
-| 部署版本与支持人 | Bridge 镜像 / 配置版本、目标 Langfuse 版本、负责人，**待填写** |
+| 部署版本与支持人 | Bridge 镜像 `d4601829a727-4`（Jenkins #4）；目标 Langfuse 版本与支持人待补充 |
 
-Langfuse 的登录页面和 `/api/public/otel/v1/traces` 均不是本契约的客户端上报地址。公网 HTTPS 由现有业务网关提供，剥离 /telemetry 前缀后转到 Bridge API。网关该路径使用 anon，逐请求鉴权由 API 完成。Collector 不发布宿主机端口；网关配置与 API 部署需要共同完成验收。
+Langfuse 的登录页面和 `/api/public/otel/v1/traces` 均不是本契约的客户端上报地址。公网 HTTPS 由独立域名的反向代理提供，保留 `/v1/traces` 路径转到 Bridge API，不经过业务 Gateway；逐请求鉴权由 API 完成。Collector 不发布宿主机端口。公网 `/healthz` 保持可访问，但健康检查成功不能代替上报鉴权和数据送达验证。
 
 App 继续使用已有业务身份凭据，由入口调用云侧接口验证；凭据获取、刷新、失效及上报头名在联调前确认。上报凭据不包含 Langfuse 项目密钥，不写入 trace 或日志。缺失配置应停用上报并产生内容无关诊断，不切到其他区域。
 
@@ -52,7 +52,7 @@ App 继续使用已有业务身份凭据，由入口调用云侧接口验证；�
 
 | 项目 | 约定 |
 | --- | --- |
-| 方法与路径 | 公网 `POST /telemetry/v1/traces`；API 内部路径为 `/v1/traces` |
+| 方法与路径 | 公网与 API 内部均为 `POST /v1/traces`，新域名不加 `/aitelemetry` 或 `/telemetry` 前缀 |
 | protobuf | `Content-Type: application/x-protobuf`；适用于现有 JVM / Android 导出器 |
 | JSON | `Content-Type: application/json`；适用于现有 iOS 导出器及联调 |
 | 请求消息 | `ExportTraceServiceRequest`，两种编码表达相同的 OTLP 数据 |
@@ -64,7 +64,7 @@ OTLP 的 JSON 不是任意业务 JSON，结构为 `resourceSpans → scopeSpans 
 优先使用平台已有 OTLP/HTTP exporter。若 exporter 支持标准环境变量：
 
 ```bash
-OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://test-cloud-api.suunto-operations.cn/telemetry/v1/traces
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://test-ai-telemetry-bridge.suunto-operations.cn/v1/traces
 OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf
 ```
 
@@ -193,7 +193,7 @@ python3 docs/examples/make_trace.py > /tmp/owner-trace.json
 trace ID 会输出到 stderr；JSON 包含 1 个根、1 个 Agent、2 个模型请求、1 个工具执行，共 5 个 span。取得真实 Bridge URL 与入口凭据后，在 Bash 中发送：
 
 ```bash
-export BRIDGE_TRACES_URL='https://test-cloud-api.suunto-operations.cn/telemetry/v1/traces'
+export BRIDGE_TRACES_URL='https://test-ai-telemetry-bridge.suunto-operations.cn/v1/traces'
 export BRIDGE_AUTH_HEADER='STTAuthorization'
 # BRIDGE_AUTH_VALUE 通过受控方式注入当前环境，不把真实值写进文档或脚本。
 
@@ -212,6 +212,8 @@ protobuf 接入方用自己的 OTLP exporter 发出等价数据，不将 JSON �
 
 ## 8. 联合验收与交付证据
 
+2026-12-02 服务端验收：新域名合成 JSON trace `0a848a93d9a644b7bf801f8e2cb84abe` 返回 HTTP 200、`{"partialSuccess":{}}`，Langfuse 查询得到 5 个 observation、84 tokens。缺失 / 无效凭据均返回 401。以下为完整联合验收标准，尚不表示真实客户端或所有场景已通过。
+
 | 验收项 | 通过标准 |
 | --- | --- |
 | 公网入口 | iOS / Android 从非公司内网通过受信任 HTTPS 成功上报；缺失 / 错误凭据被拒绝 |
@@ -224,6 +226,29 @@ protobuf 接入方用自己的 OTLP exporter 发出等价数据，不将 JSON �
 | 切换与关闭 | 账号 / 区域切换不串数据；前后台切换与关闭不阻塞业务，丢弃可计数 |
 | 运行与维护 | Bridge 收取 / 导出 / 失败计数可核对；Langfuse 可查；Langfuse 密钥不进入客户端，内容和凭据不进入运行日志 |
 
-Langfuse 的列表 Input/Output、根 observation 内容、子 generation 内容分别核对。不能以“列表为空”直接推断未收到 trace，也不能以“有 trace”证明消息完整。不同版本展示与字段映射存在差异，Bridge owner 负责适配；例如当前 R8 内容兜底仍为注释，不能承诺已经生效。客户端继续遵守本文中立字段，不为页面差异新增厂商字段。参考 [Langfuse OTLP 接入说明](https://langfuse.com/integrations/native/opentelemetry)。
+Langfuse 的列表 Input/Output、根 observation 内容、子 generation 内容分别核对。不能以“列表为空”直接推断未收到 trace，也不能以“有 trace”证明消息完整。不同版本展示与字段映射存在差异，Bridge owner 负责适配；当前 API 的展示兼容会为 `parts` 消息补充 `langfuse.observation.input/output`，具体规则见下节；部署前线上仍使用旧版本。客户端继续遵守本文中立字段，不为页面差异新增厂商字段。参考 [Langfuse OTLP 接入说明](https://langfuse.com/integrations/native/opentelemetry)。
 
 owner 交付结果至少包含：组件与 exporter 版本、service.name、编码方式、场景、trace ID、HTTP / partial-success 结果、内容与用量核对结果、未覆盖项。文档样例通过只是协议联调证据，真实设备与目标 Langfuse 通过后才是端到端验收。
+
+
+## 9. Langfuse 列表展示兼容
+
+Langfuse 3.150.0 的列表 `compact` 接口只提取消息顶层 `content`，对仅有 `role + parts` 的标准消息可能返回空，完整详情仍有内容。Bridge API 在鉴权及请求体检查后添加派生的 `langfuse.observation.input/output`，不要求客户端发送厂商字段，也不修改原始 `gen_ai.input.messages` / `gen_ai.output.messages`。
+
+- 纯文本 parts 按顺序连接为 `content`，原有 role、parts、finish_reason 等字段完整保留。
+- 包含工具调用、图片或未知 part 时，`content` 使用完整 parts 的 JSON 字符串，便于列表查看；不丢弃结构化内容。
+- 已有消息 `content` 或已有 Langfuse input/output 属性时优先保留；没有消息、空 parts 或无法解析的消息不会生成内容。
+- JSON 与 protobuf 均支持；protobuf 使用官方生成的数据类型，保留未知字段。未发生适配的请求按原字节转发。原始与适配后请求体均受同一大小上限约束，超限返回 413。
+
+该功能需发布包含此改动的 API 镜像后生效，只影响新上报的数据，不回填历史 trace。已有内容的历史记录仍可在详情查看；本来未上报消息的记录不会自动产生输入输出。生产入口、鉴权和 Collector 导出方式保持现有配置。
+
+### 2026-12-02 发布前验证
+
+本地新展示转换函数 → 临时 Collector → 现有 Langfuse 3.150.0 的实际写入验证通过：
+
+| 编码 | trace ID | compact Input / Output |
+| --- | --- | --- |
+| JSON | `a4a64e4ab1fa4f7d99f1af92db4e45ec` | `请将 hello 转成大写。` / `HELLO` |
+| protobuf | `53ab3e794e7d427b9aa6c37a15222e2c` | `请将 hello 转成大写。` / `HELLO` |
+
+两条均包含 5 个 observation、84 tokens，原始 parts 与工具结构保留。86 项本地测试、Ruff、API / Collector 镜像构建和无网络配置 / 装配检查通过。此次验证未替换线上 Bridge，也未经过公网入口或真实云鉴权；新版本上线后仍需验证完整公网链路。临时 Collector 与 SSH 隧道已清理。

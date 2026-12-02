@@ -13,11 +13,12 @@ from google.rpc.status_pb2 import Status
 from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, Response
 
-from .auth import CloudAuthUnavailable
-from .auth import authenticate as cloud_authenticate
+from .cloud_auth import CloudAuthUnavailable
+from .cloud_auth import authenticate as cloud_authenticate
 from .config import Settings
 from .forwarder import forward
-from .nacos import maintain_registration
+from .langfuse_io import adapt_trace_request
+from .registration import maintain_registration
 
 logger = logging.getLogger(__name__)
 Authenticator = Callable[[str, httpx.AsyncClient], Awaitable[bool]]
@@ -133,8 +134,11 @@ def create_app(
                         if len(body) + len(chunk) > settings.max_request_bytes:
                             return _error(request, 413, "Request exceeds size limit")
                         body.extend(chunk)
+                    adapted = adapt_trace_request(bytes(body), content_type)
+                    if len(adapted) > settings.max_request_bytes:
+                        return _error(request, 413, "Adapted request exceeds size limit")
                     return await forward(
-                        app.state.client, settings.collector_endpoint, content_type, bytes(body)
+                        app.state.client, settings.collector_endpoint, content_type, adapted
                     )
             except httpx.TimeoutException:
                 return _error(request, 504, "Collector timed out")

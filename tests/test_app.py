@@ -302,3 +302,35 @@ def test_readiness_tracks_collector():
 def test_invalid_settings(kwargs):
     with pytest.raises(ValueError):
         Settings(**kwargs)
+
+
+def test_io_adaptation_runs_after_auth_and_bounds_expanded_payload():
+    import json
+
+    source = {"resourceSpans": [{"scopeSpans": [{"spans": [{"attributes": [{
+        "key": "gen_ai.input.messages", "value": {"stringValue": json.dumps([
+            {"role": "user", "parts": [{"type": "text", "content": "hello"}]},
+        ])},
+    }]}]}]}]}
+    body = json.dumps(source).encode()
+
+    def handler(request):
+        attributes = json.loads(request.content)["resourceSpans"][0]["scopeSpans"][0][
+            "spans"][0]["attributes"]
+        assert attributes[0] == source["resourceSpans"][0]["scopeSpans"][0][
+            "spans"][0]["attributes"][0]
+        assert attributes[1]["key"] == "langfuse.observation.input"
+        assert "sttauthorization" not in request.headers
+        return reply()
+
+    async def scenario():
+        async with running(authenticate=accept, handler=handler) as browser:
+            response = await browser.post("/v1/traces", headers=HEADERS, content=body)
+            assert response.status_code == 200
+        async with running(
+            authenticate=accept, settings=Settings(max_request_bytes=len(body)),
+        ) as browser:
+            response = await browser.post("/v1/traces", headers=HEADERS, content=body)
+            assert response.status_code == 413
+
+    asyncio.run(scenario())

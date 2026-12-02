@@ -10,5 +10,5 @@ COPY src ./src
 USER bridge
 
 EXPOSE 8443
-# Private HTTP behind the existing business HTTPS gateway.
+# Private HTTP behind the public HTTPS reverse proxy.
 CMD ["uvicorn", "bridge_service.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8443", "--workers", "1", "--no-access-log", "--ws", "none", "--timeout-graceful-shutdown", "30"]

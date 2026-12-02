@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from bridge_service.app import create_app
-from bridge_service.auth import CloudAuthUnavailable, authenticate
+from bridge_service.cloud_auth import CloudAuthUnavailable, authenticate
 from bridge_service.config import Settings
 
 
