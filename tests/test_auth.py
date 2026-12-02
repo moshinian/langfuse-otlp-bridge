@@ -4,9 +4,9 @@ import json
 import httpx
 import pytest
 
-from bridge_api.app import create_app
-from bridge_api.auth import CloudAuthUnavailable, authenticate
-from bridge_api.config import Settings
+from bridge_service.app import create_app
+from bridge_service.auth import CloudAuthUnavailable, authenticate
+from bridge_service.config import Settings
 
 
 @pytest.mark.parametrize(

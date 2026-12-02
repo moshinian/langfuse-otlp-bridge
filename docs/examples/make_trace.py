@@ -108,7 +108,6 @@ def make_trace():
         "resource": {"attributes": attributes({
             "service.name": "sdk-app-owner-probe",
             "service.version": "1.0",
-            "deployment.environment.name": "test",
         })},
         "scopeSpans": [{
             "scope": {"name": "bridge.owner-contract.example", "version": "1.0"},

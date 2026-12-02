@@ -1,14 +1,14 @@
 # SDK / App owner：OTLP 上报接入文档
 
-契约版本：1.0；部署说明更新于 2026-12-01。实现选型：OpenTelemetry Collector Bridge。构建、启动与服务验收见 [部署文档](deployment.md)。
+契约版本：1.0；部署说明更新于 2026-12-02。实现选型：OpenTelemetry Collector Bridge。构建、启动与服务验收见 [部署文档](deployment.md)。
 
-**用途：双方按此文档开发和联调。公网环境参数表填齐、联合验收通过后，再作为对应环境的正式接入说明。** 本文定义目标接入契约，不表示现有 SDK 已采集全部内容，也不表示公网服务已经上线。
+**用途：双方按此文档开发和联调。公网接入参数表填齐、联合验收通过后，再作为正式接入说明。** 本文定义目标接入契约，不表示现有 SDK 已采集全部内容，也不表示公网服务已经上线。
 
 ## 1. 责任边界
 
 ```text
 SDK 自有 Agent 数据 ─┐
-                    ├→ 公网 HTTPS /telemetry/v1/traces → 业务网关 → bridge-api → Collector → Langfuse
+                    ├→ 公网 HTTPS /telemetry/v1/traces → 业务网关 → bridge_service → Collector → Langfuse
 App 自有埋点数据 ────┘                         云鉴权       字段归一
 ```
 
@@ -26,13 +26,13 @@ SDK 和 App 可以独立上报；各自只采集所属范围。SDK 接入不以 
 
 客户端只依赖中立 OTLP，不发送 `langfuse.*` / `braintrust.*`，不持有 Langfuse public/secret key，不选择 Langfuse 项目。本文的 `suunto.*` 是双方约定的扩展，非 OTel 标准字段。
 
-## 2. 环境参数：Bridge owner 在开放联调前填写
+## 2. 接入参数：Bridge owner 在开放联调前填写
 
-测试与生产分别维护一份表，凭据通过受控渠道发放，不填进文档。
+现阶段只维护一套接入参数，不区分环境；凭据通过受控渠道发放，不填进文档。
 
 | 参数 | 当前约定 / 待交付值 |
 | --- | --- |
-| 区域、环境 | 中国区；Bridge 独立部署，测试阶段借用阿里云 160 主机及其 Nacos / 业务云网络条件；目标 Langfuse 由服务端配置，生产独立确认 |
+| 部署位置 | 中国区；Bridge 独立部署于阿里云 161 主机，使用既有 Nacos / 业务云网络；目标 Langfuse 由服务端配置 |
 | Langfuse 管理入口 | `https://test-ai-telemetry.suunto-operations.cn/auth/sign-in`；用于管理页面，不是 App 上报地址 |
 | 完整 traces URL | `https://test-cloud-api.suunto-operations.cn/telemetry/v1/traces`；部署完成后进行网关联调 |
 | 客户端鉴权 | `STTAuthorization` 原样传入，不加 Bearer；API 从 Nacos 发现内网鉴权实例，HTTP 200 + JSON true 才接受，false 返回 401，发现或鉴权异常返回 503 |
@@ -56,7 +56,7 @@ App 继续使用已有业务身份凭据，由入口调用云侧接口验证；�
 | protobuf | `Content-Type: application/x-protobuf`；适用于现有 JVM / Android 导出器 |
 | JSON | `Content-Type: application/json`；适用于现有 iOS 导出器及联调 |
 | 请求消息 | `ExportTraceServiceRequest`，两种编码表达相同的 OTLP 数据 |
-| 鉴权 | 按环境参数表设置；与 `Content-Type` 分开 |
+| 鉴权 | 按接入参数表设置；与 `Content-Type` 分开 |
 | 首期范围 | 仅 traces；不交付 gRPC、metrics、logs 或 Scores API |
 
 OTLP 的 JSON 不是任意业务 JSON，结构为 `resourceSpans → scopeSpans → spans`。字段用 lowerCamelCase；trace ID 为 32 位十六进制，span ID 为 16 位十六进制，均不可全零。纳秒时间戳与 `intValue` 使用十进制字符串；枚举使用数字。参考 [OTLP 规范](https://opentelemetry.io/docs/specs/otlp/)。
@@ -80,7 +80,6 @@ traces 专用 endpoint 使用完整路径；通用 `OTEL_EXPORTER_OTLP_ENDPOINT`
 | --- | --- | --- |
 | Resource | `service.name` | 必填；SDK、App 区分，例如 `suunto-ai-sdk`、`suunto-mobile-app` |
 | Resource | `service.version` | 必填；对应组件版本 |
-| Resource | `deployment.environment.name` | 必填；如 `test`、`production` |
 | Scope | `name`、`version` | 标识采集组件及其版本 |
 | Span | `traceId`、`spanId`、`name`、起止时间 | 必填；使用实际执行产生的 ID 和时间 |
 | Span | `parentSpanId` | 子 span 必填；真正根 span 省略，不能为丢失的父节点伪造新根 |
@@ -89,7 +88,7 @@ traces 专用 endpoint 使用完整路径；通用 `OTEL_EXPORTER_OTLP_ENDPOINT`
 | Span 属性 | `suunto.trace.id` | 可选，SDK 自有回合关联 ID；不能替代 OTLP trace ID |
 | Span 属性 | `suunto.trace.tags` | 可选，字符串数组，如平台、产品、测试标识；建议每条 span 都携带 |
 
-同一 trace 的 user、session、环境和标签保持一致，并由客户端传播到各 span。Resource 随相应 `resourceSpans` 分组携带；Bridge 不根据其他 span 推断缺失身份。正文用户标识的省略不代表允许匿名上报，所有请求仍需有效的 `STTAuthorization`。
+同一 trace 的 user、session 和标签保持一致，并由客户端传播到各 span。Resource 随相应 `resourceSpans` 分组携带；Bridge 不根据其他 span 推断缺失身份。正文用户标识的省略不代表允许匿名上报，所有请求仍需有效的 `STTAuthorization`。
 
 一轮 Agent 执行对应一个 trace；多轮对话用 session 关联。示例结构：
 
@@ -154,13 +153,13 @@ App 的非 GenAI 埋点使用正常 OTLP span 及相应语义字段，不强行�
 
 字段为整数：`gen_ai.usage.input_tokens`、`gen_ai.usage.output_tokens`，缓存命中量如实际可得则使用 `gen_ai.usage.cache_read.input_tokens`；不要再把缓存命中量加到总输入上。缺失用量应省略；估算要明确来源，不能当作 provider 实测值。
 
-**当前 Collector 配置的 R4 已启用。** 接入方必须先提供请求级 span 和用量，再发送 `turn_total` 汇总；SDK 中对应能力是 `ProviderRequestTraceBridge`，其他实现只需满足同等数据契约。若当前只有根节点汇总，需先由 Bridge owner 调整该环境的 R4 策略并另行验收，不能直接接入当前配置，也不能去掉标记来逃避去重。同一管道混用不同口径须先达成一致。
+**当前 Collector 配置的 R4 已启用。** 接入方必须先提供请求级 span 和用量，再发送 `turn_total` 汇总；SDK 中对应能力是 `ProviderRequestTraceBridge`，其他实现只需满足同等数据契约。若当前只有根节点汇总，需先由 Bridge owner 调整 R4 策略并另行验收，不能直接接入当前配置，也不能去掉标记来逃避去重。同一管道混用不同口径须先达成一致。
 
 合成样例含两次请求：`30/6` 与 `40/8`，整轮 `70/14`。经 R4 后标准用量合计应为 **84 tokens**，不是 168。样例模型与数字均为联调构造，不用于计费；真实成本取决于目标 Langfuse 的模型定价配置。
 
 ## 6. 发送、响应和失败处理
 
-采集与导出应异步，不能阻塞用户主流程。客户端 owner 负责批量、有界队列、超时、重试、切后台 / 关闭时的有界 flush，以及错误和丢弃计数。建议首次联调使用小批次，单请求控制在 1 MiB 内；这是启动建议，不是已交付服务限额。最终按环境参数调整。
+采集与导出应异步，不能阻塞用户主流程。客户端 owner 负责批量、有界队列、超时、重试、切后台 / 关闭时的有界 flush，以及错误和丢弃计数。建议首次联调使用小批次，单请求控制在 1 MiB 内；这是启动建议，不是已交付服务限额。最终按接入参数调整。
 
 | 结果 | 客户端行为 |
 | --- | --- |
