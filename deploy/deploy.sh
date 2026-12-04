@@ -60,7 +60,7 @@ manager)
     cat registry-password | docker login "$registry" -u "$(cat registry-user)" --password-stdin
     export BRIDGE_IMAGE="$image" BRIDGE_API_IMAGE="$api_image" WORKER_NODE="$node"
     export BRIDGE_CLOUD_NETWORK="$cloud_network" BRIDGE_PUBLISHED_PORT="$published_port"
-    export BRIDGE_CLOUD_AUTH_SERVICE="$auth_service" NACOS_ADVERTISE_IP="$worker"
+    export BRIDGE_CLOUD_AUTH_SERVICE="$auth_service"
     timeout 180 docker stack deploy --with-registry-auth --detach=false -c stack.yml "$stack"
     ;;
 *)

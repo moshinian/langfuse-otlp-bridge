@@ -30,10 +30,6 @@ services:
       NACOS_ADDRESS: ${NACOS_ADDRESS:-172.18.0.110:8848}
       NACOS_NAMESPACE: ${NACOS_NAMESPACE:-test}
       NACOS_GROUP: ${NACOS_GROUP:-DEFAULT_GROUP}
-      NACOS_REGISTER_ENABLED: "true"
-      NACOS_SERVICE_NAME: langfuse-otlp-bridge
-      NACOS_IP: ${NACOS_ADVERTISE_IP:?Nacos advertise IP is required}
-      NACOS_PORT: ${BRIDGE_PUBLISHED_PORT:-8443}
     networks:
       - bridge
       - cloud

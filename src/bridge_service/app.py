@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from functools import partial
 
 import httpx
@@ -13,12 +13,11 @@ from google.rpc.status_pb2 import Status
 from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, Response
 
-from .cloud_auth import CloudAuthUnavailable
+from .cloud_auth import CloudAuthUnavailable, naming_client
 from .cloud_auth import authenticate as cloud_authenticate
 from .config import Settings
 from .forwarder import forward
 from .langfuse_io import adapt_trace_request
-from .registration import maintain_registration
 
 logger = logging.getLogger(__name__)
 Authenticator = Callable[[str, httpx.AsyncClient], Awaitable[bool]]
@@ -41,8 +40,7 @@ def create_app(
     client: httpx.AsyncClient | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
-    if authenticate is None and settings.cloud_auth_service:
-        authenticate = partial(cloud_authenticate, settings=settings)
+    use_cloud_auth = authenticate is None and bool(settings.cloud_auth_service)
     slots = asyncio.Semaphore(settings.max_in_flight)
 
     async def ready() -> bool:
@@ -57,20 +55,18 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        async with client or httpx.AsyncClient(
+        nonlocal authenticate
+        async with AsyncExitStack() as stack, client or httpx.AsyncClient(
             trust_env=False,
             follow_redirects=False,
             timeout=settings.request_timeout,
             limits=httpx.Limits(max_connections=settings.max_in_flight + 2),
         ) as active_client:
             app.state.client = active_client
-            stop = asyncio.Event()
-            registration = asyncio.create_task(maintain_registration(settings, ready, stop))
-            try:
-                yield
-            finally:
-                stop.set()
-                await registration
+            if use_cloud_auth:
+                naming = await stack.enter_async_context(naming_client(settings))
+                authenticate = partial(cloud_authenticate, settings=settings, naming=naming)
+            yield
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 

@@ -1,6 +1,6 @@
 # Langfuse Bridge 构建、部署与验收
 
-更新日期：2026-12-02。Bridge 使用 Collector contrib 0.166.0 和新增 API，构建两个镜像、发布一个独立 Swarm Stack。目录、职责和阶段范围见 [实施方案](implementation-plan.md)，客户端数据契约见 [OTLP 接入文档](otlp-integration.md)。
+更新日期：2026-12-04。Bridge 使用 Collector contrib 0.166.0 和新增 API，构建两个镜像、发布一个独立 Swarm Stack。目录、职责和阶段范围见 [实施方案](implementation-plan.md)，客户端数据契约见 [OTLP 接入文档](otlp-integration.md)。
 
 ## 1. 发布链路
 
@@ -17,7 +17,7 @@ langfuse_otlp_bridge_test（从 main 读取 Jenkinsfile）
 
 API 通过 Nacos 发现内网鉴权实例。当前鉴权服务位于 `suunto_net`（172.31.0.0/24）；只连项目自己的 overlay 网络无法访问这些实例，因此 API 同时连接项目网络与该集群网络，Collector 仍仅连接项目网络。不依赖 Agent、Memory 或 MCP 的服务与配置，也不修改集群网络。
 
-API 的容器端口为 8443（HTTP），发布宿主机端口默认也是 8443。公网 HTTPS 由独立域名的反向代理承担，转发到 `http://172.18.0.161:8443`，不经过业务 Gateway。API 在真实鉴权函数已装配、Collector 健康时注册 `langfuse-otlp-bridge → 172.18.0.161:8443`；未就绪或退出时注销。`/healthz` 为进程存活，`/readyz` 为 API 就绪，部署脚本检查后者。就绪检查不使用真实用户凭证，不保证每次业务云鉴权成功；实际请求仍逐次发现与鉴权，失败则拒收。
+API 的容器端口为 8443（HTTP），发布宿主机端口默认也是 8443。公网 HTTPS 由独立域名的反向代理承担，转发到 `http://172.18.0.161:8443`，不经过业务 Gateway。API 不向 Nacos 注册自身，只使用 SDK 查询和订阅云鉴权实例。`/healthz` 为进程存活，`/readyz` 为 API 就绪，部署脚本检查后者。就绪检查不使用真实用户凭证，不保证每次业务云鉴权成功；实际请求通过 SDK 获取可用实例后逐次鉴权，失败则拒收。启用云鉴权时，SDK 首次连接失败会导致应用启动失败；启动后 `/readyz` 不探测 Nacos 或云鉴权。
 
 ## 2. Jenkins Job 和配置
 
@@ -104,11 +104,17 @@ python3 -m venv .venv
 
 Dockerfile 使用 Python 3.12，先用 `--only-binary=:all:` 安装 `requirements.txt` 中全部依赖的 wheel，再复制源码，通过 `PYTHONPATH=/app/src` 供 Uvicorn 和构建导入检查使用。没有项目打包步骤或 setuptools 依赖；某个依赖没有兼容 wheel 时，构建会报错，不会自动回退到源码构建。Jenkins 仍调用既有构建脚本，161 运行生成的镜像，无需改 Job、网关或主机 Python 环境。
 
-云鉴权配置为 `BRIDGE_CLOUD_AUTH_SERVICE`、`BRIDGE_CLOUD_AUTH_PATH`（默认 `/apiextension/api/agentdata/data/auth`）、`BRIDGE_CLOUD_AUTH_TIMEOUT`（每次出站请求默认 3 秒）。服务名留空时 API 未就绪并拒绝上报。云鉴权经 Nacos v1 Naming HTTP API 发现健康、启用且正权重的实例，再直接调用实例的内网 HTTP 地址；没有公网地址或公网回退。发现响应上限 64 KiB，鉴权响应上限 64 字节，仅接受 HTTP 200 和 JSON 布尔值。Nacos 自身如启用认证，需要先补充相应受控凭据；当前已验证的集群 Naming 查询无需凭据。
+云鉴权配置为 `BRIDGE_CLOUD_AUTH_SERVICE`、`BRIDGE_CLOUD_AUTH_PATH`（默认 `/apiextension/api/agentdata/data/auth`）、`BRIDGE_CLOUD_AUTH_TIMEOUT`（每次出站请求默认 3 秒）。服务名留空时 API 未就绪并拒绝上报。云鉴权经 Nacos Python SDK 的 `list_instances(subscribe=True, healthy_only=True)` 发现健康、启用且正权重的实例，再直接调用实例的内网 HTTP 地址；没有公网地址或公网回退。实例发现使用 SDK gRPC 与订阅缓存，原 HTTP 发现响应的 64 KiB 限制不再适用；鉴权响应上限 64 字节，仅接受 HTTP 200 和 JSON 布尔值。Nacos 自身如启用认证，需要先补充相应受控凭据；当前已验证的集群 Naming 查询无需凭据。
 
-Nacos 配置名沿用参考项目：`NACOS_REGISTER_ENABLED`、`NACOS_ADDRESS`、`NACOS_NAMESPACE`、`NACOS_GROUP`、`NACOS_SERVICE_NAME`、`NACOS_IP`、`NACOS_PORT`。Swarm 启用注册，namespace=test、group=DEFAULT_GROUP、service_name=langfuse-otlp-bridge。注册和云鉴权使用同一组 Nacos 地址、命名空间与分组。禁止多个 worker 同时持有同一 IP/端口注册记录。本地 Compose 不启用注册，也不自动接入集群网络，内网联调需要相应网络条件。
+Nacos 配置仅保留 `NACOS_ADDRESS`、`NACOS_NAMESPACE`、`NACOS_GROUP`，默认 namespace=test、group=DEFAULT_GROUP。`NACOS_REGISTER_ENABLED`、`NACOS_SERVICE_NAME`、`NACOS_IP`、`NACOS_PORT` 已移除，旧环境变量不再被读取；部署脚本也不再传递 `NACOS_ADVERTISE_IP`。本地 Compose 不自动接入集群网络，联调仍需对应私网连通性。
 
-Jenkinsfile 集中维护 `BRIDGE_CLOUD_NETWORK=suunto_net`、`BRIDGE_PUBLISHED_PORT=8443`、`BRIDGE_CLOUD_AUTH_SERVICE=cloud-application-apiextension` 及目标节点。发布时把宿主机内网 IP 作为注册地址传入 Stack；不会把临时容器 IP 写死。迁移环境时调整这些参数及 Nacos 地址、命名空间和分组。确认发布端口未占用，外部网络已存在，且 HTTPS 反向代理能连接宿主机内网端口；API 向鉴权实例出站只走集群网络。
+每个 API 进程持有一个 SDK 客户端，首次查询建立订阅，后续使用 SDK 缓存并接受服务端推送；SDK 负责断线重连和恢复订阅，不自行实现发现轮询。关闭旧磁盘缓存加载，并接受空列表覆盖缓存，避免保留已移除的实例。Nacos 暂时不可达时可能继续使用内存中的实例地址，但每次请求仍实际调用云侧鉴权；无可用实例、发现超时或鉴权异常返回 503。
+
+保留固定版本 `nacos-sdk-python==2.0.11`。该版本的 `shutdown()` 错误地等待同步 `stop()`，且未关闭 redo 任务；`cloud_auth.py` 因此在生命周期结束时显式关闭 SDK 原生连接、更新器和 redo 任务，启动失败也执行清理。升级 SDK 时需一并复核并移除这段兼容处理。SDK 默认日志与发现缓存写入容器用户 home，不含用户上报凭据，不挂载共享持久卷。
+
+SDK 使用客户端 gRPC 端口，默认是 `NACOS_ADDRESS` 端口加 1000：当前 `172.18.0.110:8848` 对应 `172.18.0.110:9848`。网络策略必须允许该端口及云鉴权实例的 HTTP 端口；仅能访问 Nacos HTTP 8848 不足以运行 SDK。首次连接和每次实例查询受 `BRIDGE_CLOUD_AUTH_TIMEOUT` 约束；启动连接失败由 Swarm 的既有重启策略恢复，不带着未初始化客户端接收流量。
+
+Jenkinsfile 集中维护 `BRIDGE_CLOUD_NETWORK=suunto_net`、`BRIDGE_PUBLISHED_PORT=8443`、`BRIDGE_CLOUD_AUTH_SERVICE=cloud-application-apiextension` 及目标节点。宿主机 IP 用于部署健康检查，不作为 Nacos 注册地址。迁移环境时调整这些参数及 Nacos 地址、命名空间和分组。确认发布端口未占用，外部网络已存在，且 HTTPS 反向代理能连接宿主机内网端口；API 向鉴权实例出站只走集群网络。
 
 ### 当前公网入口（运维维护）
 
@@ -125,7 +131,7 @@ Jenkinsfile 集中维护 `BRIDGE_CLOUD_NETWORK=suunto_net`、`BRIDGE_PUBLISHED_P
 
 API 请求体默认上限为 1 MiB，并发上限为 16；反向代理的正文限制、超时和流量控制参数以运维实际配置为准，当前未做容量压测。
 
-旧业务网关入口为 `https://test-cloud-api.suunto-operations.cn/aitelemetry/v1/traces`，历史路由通过 Nacos 转发并剥离 `/aitelemetry` 前缀。该入口尚未下线，客户端切换后再协调清理；新增接入统一使用独立域名。旧文档中的 `/telemetry/v1/traces` 不是有效入口。
+旧业务网关入口为 `https://test-cloud-api.suunto-operations.cn/aitelemetry/v1/traces`，历史路由通过 Nacos 转发并剥离 `/aitelemetry` 前缀。该入口的 Bridge 路由已于 2026-12-04 下线，对比验证中新入口仍正常、旧入口有效凭据请求返回 404；新增接入统一使用独立域名。旧文档中的 `/telemetry/v1/traces` 不是有效入口。
 
 ## 5. 运行和回滚
 
@@ -138,7 +144,7 @@ PR 合并到 `main` 后，先更新上述 Jenkins Secret file，再执行 `RELEA
 发布后逐项确认：
 
 1. Collector 和 API 两个任务均运行在 161，Collector 健康且 API `/readyz` 返回 200。
-2. Nacos 中 Bridge 的健康实例为 `172.18.0.161:8443`，旧 160 实例已注销。
+2. 本次无注册版本发布后，旧 Bridge 临时实例应随旧进程退出注销或过期，不应再产生新的 Bridge 注册实例；云鉴权服务自身的注册仍须保留。不要手动删除其他服务实例。
 3. API 经 `suunto_net` 发现并调用云鉴权服务，真实有效凭据通过、无效凭据拒绝；合成 trace 能在新 Langfuse 项目查到。
 4. 161 验收成功后，检查 160 不再运行本项目 API / Collector。Swarm 的历史任务记录可以保留，不应再有运行中的旧任务；如有本项目旧 Compose 原型残留，再单独清理。其他项目服务、镜像和数据卷不属于清理范围。
 
@@ -159,6 +165,10 @@ docker service logs --tail 100 langfuse-otlp-bridge_api
 
 ## 6. 端到端验收与环境记录
 
+### 2026-12-04 代码优化与发布前验证
+
+已移除 Bridge 自身注册，改用 SDK 查询和订阅云鉴权实例。100 项本地测试、Ruff、脚本语法和差异检查通过。发布前在 161 的临时隔离容器中加载本次源码，验证真实 Nacos gRPC 连接、健康实例查询、云侧无效凭据拒收、`/readyz` 200、缺失 / 无效凭据 401 和 SDK 任务清理；未发送 trace，临时容器已删除，正式容器与配置未变。镜像构建由既有 Jenkins DEPLOY 流程执行；构建和部署后验收须以对应构建记录为准。
+
 ### 2026-12-02 已完成的发布与服务端验收
 
 - [Jenkins #4](https://pipeline.suunto.cn/job/suunto-ai-cn-test/job/langfuse_otlp_bridge_test/4/) 的 DEPLOY 成功，发布提交 `d4601829a727e2fba6bda4fd0cb7256fa44feaa2`，API / Collector 镜像版本均为 `d4601829a727-4`。
@@ -167,7 +177,7 @@ docker service logs --tail 100 langfuse-otlp-bridge_api
 - 新公网域名的 HTTPS、缺失 / 无效凭据返回 401、有效凭据合成 JSON 上报返回 200 均已验证，OTLP 响应为 `{"partialSuccess":{}}`。
 - trace `0a848a93d9a644b7bf801f8e2cb84abe` 已在 Langfuse 查询确认：5 个 observation（CHAIN、AGENT、TOOL、2 个 GENERATION），合计 84 tokens。
 
-以上证明当前服务端链路可用，不替代真实设备、protobuf 经新域名、故障场景和容量验收。完整验收继续按接入文档第 8 节执行：
+以上为当日服务端链路验收记录，不替代真实设备、protobuf 经新域名、故障场景和容量验收。完整验收继续按接入文档第 8 节执行：
 
 1. 当前 R4 要求请求级 span 和用量，先确认接入方满足第 5.2 节的用量口径。
 2. 使用 [make_trace.py](examples/make_trace.py) 及实际 protobuf exporter 验证 ID、层级、字段改写、消息、工具与用量。合成样例去重后合计 84 tokens。
