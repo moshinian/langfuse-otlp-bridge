@@ -296,7 +296,7 @@ def test_readiness_tracks_collector():
         {"request_timeout": float("nan")},
         {"collector_endpoint": "http://secret@collector:4318/v1/traces"},
         {"collector_endpoint": "http://collector:4318/arbitrary"},
-        {"nacos_enabled": True},
+        {"cloud_auth_service": "cloud-application-apiextension"},
     ],
 )
 def test_invalid_settings(kwargs):

@@ -16,13 +16,9 @@ class Settings:
     cloud_auth_service: str = ""
     cloud_auth_path: str = "/apiextension/api/agentdata/data/auth"
     cloud_auth_timeout: float = 3.0
-    nacos_enabled: bool = False
     nacos_address: str = ""
     nacos_namespace: str = "test"
     nacos_group: str = "DEFAULT_GROUP"
-    nacos_service_name: str = "langfuse-otlp-bridge"
-    nacos_ip: str = ""
-    nacos_port: int = 8443
 
     def __post_init__(self) -> None:
         for value in (self.collector_endpoint, self.collector_health_url):
@@ -51,28 +47,9 @@ class Settings:
             or "#" in self.cloud_auth_path
         ):
             raise ValueError("Cloud auth needs a Nacos address and an absolute HTTP path")
-        if self.nacos_enabled and (
-            not all(
-                value.strip()
-                for value in (
-                    self.nacos_address,
-                    self.nacos_namespace,
-                    self.nacos_group,
-                    self.nacos_service_name,
-                    self.nacos_ip,
-                )
-            )
-            or not 1 <= self.nacos_port <= 65535
-        ):
-            raise ValueError(
-                "Enabled Nacos registration needs address, namespace, group, name, IP, port"
-            )
 
     @classmethod
     def from_env(cls) -> "Settings":
-        enabled = os.getenv("NACOS_REGISTER_ENABLED", "false").lower()
-        if enabled not in {"true", "false"}:
-            raise ValueError("NACOS_REGISTER_ENABLED must be true or false")
         return cls(
             collector_endpoint=os.getenv("BRIDGE_COLLECTOR_ENDPOINT", cls.collector_endpoint),
             collector_health_url=os.getenv("BRIDGE_COLLECTOR_HEALTH_URL", cls.collector_health_url),
@@ -86,11 +63,7 @@ class Settings:
             cloud_auth_timeout=float(
                 os.getenv("BRIDGE_CLOUD_AUTH_TIMEOUT", str(cls.cloud_auth_timeout))
             ),
-            nacos_enabled=enabled == "true",
             nacos_address=os.getenv("NACOS_ADDRESS", ""),
             nacos_namespace=os.getenv("NACOS_NAMESPACE", cls.nacos_namespace),
             nacos_group=os.getenv("NACOS_GROUP", cls.nacos_group),
-            nacos_service_name=os.getenv("NACOS_SERVICE_NAME", cls.nacos_service_name),
-            nacos_ip=os.getenv("NACOS_IP", ""),
-            nacos_port=int(os.getenv("NACOS_PORT", str(cls.nacos_port))),
         )
