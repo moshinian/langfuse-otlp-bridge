@@ -6,7 +6,7 @@
 
 - OpenTelemetry Collector contrib `0.166.0` 保留为数据处理服务，新增轻量 `bridge_service` HTTP 入口。
 - 接收 OTLP/HTTP JSON 和 protobuf，处理 observation 类型、标签、用量去重及 metadata。
-- API 为 `parts` 消息生成 Langfuse 专用输入输出，兼容列表摘要显示；原始 `gen_ai.*` 消息保留，SDK/App 无需改变上报格式。此兼容改动需经后续发布生效。
+- API 为 `parts` 消息生成 Langfuse 专用输入输出，兼容列表摘要显示；原始 `gen_ai.*` 消息保留，SDK/App 无需改变上报格式。适配行为与历史验证见部署文档。
 - Jenkins 构建 API / Collector 两个镜像，独立 Swarm Stack 中各一个副本；通过配置的地址访问 Langfuse，可同机部署和独立迁移。
 - 部署目标为阿里云 161 主机，通过原 Jenkins 流程发布；生命周期独立于现有 Agent、Memory、MCP 等服务。
 - API 通过 Nacos 发现业务云鉴权服务，再经集群内网校验 STTAuthorization；只有 HTTP 200 且 JSON true 才转发。无效凭据返回 401，发现或鉴权异常返回 503。未配置鉴权服务时保持拒收。
@@ -33,16 +33,9 @@ Swarm Manager 根据该条件选择节点并安排容器运行。没有满足条
 
 迁移沿用同一个 Stack，160 上的旧任务由 Swarm 更新替换，切换期间可能短暂中断。161 验收成功后，确认 160 不再运行本项目的 API 和 Collector，确认旧版本 Bridge 的 Nacos 临时实例随退出注销或过期；其他服务和数据不属于本项目清理范围。配置变更不代表线上迁移已完成，以 Jenkins 发布和验收结果为准。
 
-## 本次优化（2026-12-04）
+## 发布记录
 
-移除自身注册及相关配置，保留 `nacos-sdk-python==2.0.11`，通过 SDK 原生订阅和缓存发现云鉴权实例；凭据仍逐请求鉴权。SDK 需要能访问 Nacos 的客户端 gRPC 端口（当前默认 9848）。生命周期、缓存更新和鉴权边界已通过本地测试；发布前隔离容器已验证真实 Nacos gRPC 发现与无效凭据拒收。正式发布结果以 Jenkins 和部署后验收记录为准，详见部署文档。
-
-## 历史部署记录（2026-12-02）
-
-- [Jenkins #4](https://pipeline.suunto.cn/job/suunto-ai-cn-test/job/langfuse_otlp_bridge_test/4/) 发布成功，镜像版本 `d4601829a727-4`；API 和 Collector 均运行在 161，160 上本项目旧容器已停止，Nacos 仅保留 161 的健康实例。
-- 新域名已验证：缺失或无效凭据返回 401；有效凭据的合成 JSON trace 返回 200，Langfuse 可查到 5 个 observation，合计 84 tokens。
-- 公网 `/healthz` 返回 200 和 `{"status":"ok"}`，按当前约定保持可访问；域名根路径 `/` 返回 404，不提供管理页面。
-- 真实 App/SDK、protobuf 经新域名上报和容量压测仍需单独验收。该记录之后，旧业务网关的 Bridge 路由已于 12 月 4 日下线并完成对比验证；新增接入使用上述独立域名。
+[部署文档](docs/deployment.md#6-端到端验收与环境记录)集中记录发布历史及验证范围。2026-12-04 的 Jenkins #6 验收已覆盖合成 JSON / Protobuf 公网链路。真实设备、分批乱序及容量场景仍需验收，历史记录不表示本次重新探测了线上环境。
 
 ## 构建
 
@@ -62,7 +55,7 @@ API 本地检查：`python3 -m venv .venv`，再执行 `.venv/bin/pip install --
 - [实施方案、项目目录与分阶段职能](docs/implementation-plan.md)
 - [构建、部署与验收](docs/deployment.md)
 - [Jenkins 流水线](Jenkinsfile)（BUILD / DEPLOY）与 [Swarm Stack](deploy/stack.yml)
-- [SDK / App OTLP 接入契约](docs/otlp-integration.md)
+- [Langfuse 一期观测需求与上报接入规范](docs/otlp-integration.md)（供 SDK/APP 和 Bridge 开发者使用，包含观测需求、调用链示意、字段规范、JSON 示例和验收标准）
 - [合成 trace 样例](docs/examples/make_trace.py)
 - [Collector 配置](config/collector-langfuse.yaml)
 

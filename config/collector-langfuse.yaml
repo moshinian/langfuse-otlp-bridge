@@ -42,7 +42,7 @@ processors:
           # 设备在每个 span 上发 suunto.trace.tags（字符串数组）。
           - set(attributes["langfuse.trace.tags"], attributes["suunto.trace.tags"]) where attributes["suunto.trace.tags"] != nil
 
-          # ── R4 整轮用量去重（前提：接入方已导出请求级用量，见接入文档第 5.2 节）──
+          # ── R4 整轮用量去重（前提：接入方已导出请求级用量，见接入规范的 Token 用量说明）──
           # 只处理整轮汇总（turn_total）。先把数值搬进可筛选 metadata，再删除标准用量键，
           # token 与成本只以请求级 generation 为准。缺少请求级用量时不要启用这一组语句，
           # 否则整轮 token 会完全消失。

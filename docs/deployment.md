@@ -1,6 +1,6 @@
 # Langfuse Bridge 构建、部署与验收
 
-更新日期：2026-12-04。Bridge 使用 Collector contrib 0.166.0 和新增 API，构建两个镜像、发布一个独立 Swarm Stack。目录、职责和阶段范围见 [实施方案](implementation-plan.md)，客户端数据契约见 [OTLP 接入文档](otlp-integration.md)。
+文档整理于 2026-12-11，历史验收保留原日期。Bridge 使用 Collector contrib 0.166.0 和新增 API，构建两个镜像、发布一个独立 Swarm Stack。目录、职责和阶段范围见 [实施方案](implementation-plan.md)，客户端数据契约见 [OTLP 接入文档](otlp-integration.md)。
 
 ## 1. 发布链路
 
@@ -165,6 +165,18 @@ docker service logs --tail 100 langfuse-otlp-bridge_api
 
 ## 6. 端到端验收与环境记录
 
+### 2026-12-04 发布后验收
+
+依据当日 12:33:57（北京时间）的发布验收记录整理。此处为历史证据，本次文档整合未重新探测线上服务。
+
+- [PR #7](https://github.com/moshinian/langfuse-otlp-bridge/pull/7) 合并到 main 后，[Jenkins #6](https://pipeline.suunto.cn/job/suunto-ai-cn-test/job/langfuse_otlp_bridge_test/6/) 发布版本 `9bd49e407ccc-6`。当时核对了 161 上两个运行镜像和 API 源码哈希。
+- Bridge 不再注册自身，Nacos 中 Bridge 实例数为 0。SDK 仍查询和订阅云鉴权实例，凭据逐请求校验。
+- API 就绪、Collector 健康与 Langfuse 健康检查均返回 200。缺失及无效凭据返回 401。
+- 公网 JSON trace `b6734eefac2c492abe7391f89eaec951`、Protobuf trace `beecdd10d7ec4ba883abdec0205ad2f3` 均返回 200，无拒收或部分接收错误。每条查到 5 个 observation，合计 84 tokens，输入输出已核对。
+
+以上覆盖合成数据的公网服务端链路。真实 App / SDK、子节点先入库而父节点晚到、容量和故障场景仍需专项验收。
+
+
 ### 2026-12-04 代码优化与发布前验证
 
 已移除 Bridge 自身注册，改用 SDK 查询和订阅云鉴权实例。100 项本地测试、Ruff、脚本语法和差异检查通过。发布前在 161 的临时隔离容器中加载本次源码，验证真实 Nacos gRPC 连接、健康实例查询、云侧无效凭据拒收、`/readyz` 200、缺失 / 无效凭据 401 和 SDK 任务清理；未发送 trace，临时容器已删除，正式容器与配置未变。镜像构建由既有 Jenkins DEPLOY 流程执行；构建和部署后验收须以对应构建记录为准。
@@ -177,14 +189,25 @@ docker service logs --tail 100 langfuse-otlp-bridge_api
 - 新公网域名的 HTTPS、缺失 / 无效凭据返回 401、有效凭据合成 JSON 上报返回 200 均已验证，OTLP 响应为 `{"partialSuccess":{}}`。
 - trace `0a848a93d9a644b7bf801f8e2cb84abe` 已在 Langfuse 查询确认：5 个 observation（CHAIN、AGENT、TOOL、2 个 GENERATION），合计 84 tokens。
 
-以上为当日服务端链路验收记录，不替代真实设备、protobuf 经新域名、故障场景和容量验收。完整验收继续按接入文档第 8 节执行：
+以上为当日服务端链路验收记录，不替代真实设备、protobuf 经新域名、故障场景和容量验收。完整验收使用[上游接入规范的联调与验收要求](otlp-integration.md#7-联调与验收)，服务端另外核对以下事项。
 
-1. 当前 R4 要求请求级 span 和用量，先确认接入方满足第 5.2 节的用量口径。
+1. 当前 R4 要求请求级 span 和用量，先确认接入方满足[接入规范](otlp-integration.md)的请求级用量约定。
 2. 使用 [make_trace.py](examples/make_trace.py) 及实际 protobuf exporter 验证 ID、层级、字段改写、消息、工具与用量。合成样例去重后合计 84 tokens。
-3. 验证目标 Langfuse 的项目密钥、OTLP 接口和实际 trace 可见性，确认 ingestion v4 支持；R7 保持注释；输入输出展示兼容由 API 处理，详见接入文档第 9 节。
+3. 验证目标 Langfuse 的项目密钥、OTLP 接口和实际 trace 可见性，确认 ingestion v4 支持；R7 保持注释；输入输出展示兼容由 API 处理，详见[展示兼容说明](implementation-plan.md#5-langfuse-列表展示兼容)。
 4. 云鉴权和公网 JSON 链路已验证，可开展 App 联调；继续验证超时、过载及防绕过行为。
 5. 使用双端真实 App / SDK 构建验收完整回合，记录版本、trace ID、HTTP / partial-success 和内容核对结果。
 
 Langfuse 内网管理入口为 <http://172.18.0.161:3000/auth/sign-in>；本地浏览器通过 SSH 转发访问。它不是 App 的上报 URL，旧的 test-ai-telemetry 域名已停用。
 
 2026-12-01 首次手工部署的记录：160 的 `/opt/langfuse-otlp-bridge` 中运行 Compose 原型 `langfuse-otlp-bridge:822eecc-20261201`，健康与双编码空批次返回 200，Bridge 网络访问 Nacos 返回 200；当次测试 Langfuse 健康接口返回 502。空批次不验证字段改写和实际写入，Nacos 连通不代表注册或鉴权逻辑已实现。后续以 Jenkins Swarm 发布结果为准。
+
+### 2026-12-02 展示适配发布前验证
+
+本地新展示转换函数 → 临时 Collector → 现有 Langfuse 3.150.0 的实际写入验证通过：
+
+| 编码 | trace ID | compact Input / Output |
+| --- | --- | --- |
+| JSON | `a4a64e4ab1fa4f7d99f1af92db4e45ec` | `请将 hello 转成大写。` / `HELLO` |
+| protobuf | `53ab3e794e7d427b9aa6c37a15222e2c` | `请将 hello 转成大写。` / `HELLO` |
+
+两条均包含 5 个 observation、84 tokens，原始 parts 与工具结构保留。86 项本地测试、Ruff、API / Collector 镜像构建和无网络配置 / 装配检查通过。此次验证未替换线上 Bridge，也未经过公网入口或真实云鉴权；新版本上线后仍需验证完整公网链路。临时 Collector 与 SSH 隧道已清理。
