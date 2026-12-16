@@ -8,7 +8,7 @@
 | 支持编码 | **JSON 或 Protobuf，各端任选一种** |
 | 更新日期 | 2026-12-16 |
 
-[观测需求](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#2-一期观测需求) · [调用链示例](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#3-调用链示例) · [上报接口](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#4-上报接口) · [字段规范](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#5-字段规范) · [JSON 示例](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#6-json-示例) · [联调与验收](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#7-联调与验收) · [参考规范](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#8-参考规范)
+[观测需求](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#2-一期观测需求) · [调用链示例](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#3-调用链示例) · [上报接口](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#4-上报接口) · [字段规范](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#5-字段规范) · [JSON 示例](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#6-json-示例) · [联调与验收](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#7-联调与验收) · [参考规范](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#8-参考规范)
 
 ## 1. 观测目标
 
@@ -33,7 +33,7 @@ SDK/APP 负责采集并上报实际执行过程。Bridge 负责接收数据、�
 
 ### 2.2 采集范围
 
-- **必须支持正文采集开关。** 开启后可核对问题、回复、模型消息、工具参数和结果。关闭后仍需保留调用关系、状态、时间和已知用量。具体规则见[正文采集与 Token 统计](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#58-正文采集与-token-统计)。
+- **必须支持正文采集开关。** 开启后可核对问题、回复、模型消息、工具参数和结果。关闭后仍需保留调用关系、状态、时间和已知用量。具体规则见[正文采集与 Token 统计](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#58-正文采集与-token-统计)。
 - **首响应时间可选。** 模型首个内容块、模型首段文本和服务端首段文本是不同事件。若采集，请分别说明计时起点、结束事件和单位。
 - **后续范围**包括后台记忆写入、SQL 保存、MCP 服务发现和护栏服务的内部诊断，以及成功率、P95 等汇总报表。若这些功能影响本轮回答，仍需在相应的模型输入、工具结果或本轮状态中体现。
 
@@ -67,7 +67,7 @@ SDK/APP 负责采集并上报实际执行过程。Bridge 负责接收数据、�
 
 Agent 最终回答「你昨晚睡了 7 小时 32 分，睡眠评分为 85 分。」
 
-图中编号对应[完整请求](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#63-完整问答过程)里 `spanId` 的末两位。核对这轮记录时，可以沿两条线索查看。
+图中编号对应[完整请求](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#63-完整问答过程)里 `spanId` 的末两位。核对这轮记录时，可以沿两条线索查看。
 
 - **执行关系**由 `parentSpanId` 表示。03、04、05 都由 Agent 调度，父节点都是 02。整轮耗时取根节点的 900 ms，不能把父节点和子节点的耗时相加。
 - **工具调用**由 `call-1` 串联。它出现在 03 的调用指令、04 的工具调用 ID 和 05 的输入消息中。对照 04 的输出与 05 的输入，就能确认模型实际收到了 452 分钟和 85 分。
@@ -91,7 +91,7 @@ Agent 最终回答「你昨晚睡了 7 小时 32 分，睡眠评分为 85 分。
 
 | 编码 | Content-Type | 请求体 |
 | --- | --- | --- |
-| JSON | `application/json` | `ExportTraceServiceRequest` 的 OTLP JSON 表示，见[第 6 节](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#6-json-示例) |
+| JSON | `application/json` | `ExportTraceServiceRequest` 的 OTLP JSON 表示，见[第 6 节](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#6-json-示例) |
 | Protobuf | `application/x-protobuf` | 同一消息的二进制序列化结果，可直接发送，无需先生成 JSON |
 
 请求按资源、埋点组件和节点分组。即使只上报一个节点，也要保留 `resourceSpans → scopeSpans → spans` 三层结构。
@@ -123,7 +123,7 @@ Agent 在远端执行时，双方需核对答案生成的结束信号、时间�
 | 结果 | 接入端处理 |
 | --- | --- |
 | HTTP 200，完整接收 | JSON 可返回 `{}` 或 `{"partialSuccess":{}}`。Protobuf 可返回零字节或含空 `partial_success` 的消息 |
-| HTTP 200，部分接收或告警 | 检查 `partialSuccess` 中的 `rejectedSpans` 和 `errorMessage`，记录拒收或告警计数，不重发整批。见[响应示例](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#64-响应示例) |
+| HTTP 200，部分接收或告警 | 检查 `partialSuccess` 中的 `rejectedSpans` 和 `errorMessage`，记录拒收或告警计数，不重发整批。见[响应示例](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#64-响应示例) |
 | 可恢复网络故障，或 429、502、503、504 | 限制重试次数或总时长，采用指数退避和随机抖动，遵守 `Retry-After`。网络重试保留原 ID 和内容，可能重复送达 |
 | 401 | 按已有业务流程刷新凭据，避免反复发送无效凭据 |
 | 413 | 减小批次。若单个节点过大，按约定限制正文长度并标记截断 |
@@ -144,7 +144,7 @@ Agent 在远端执行时，双方需核对答案生成的结束信号、时间�
 | 建议 | 推荐做法，不单独作为验收条件 |
 | 可选 | 接入方按需提供 |
 
-[通用字段](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#51-通用字段) · [用户与会话](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#52-用户与会话字段) · [根节点](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#53-根节点字段) · [Agent](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#54-agent-节点字段) · [模型](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#55-模型调用节点字段) · [工具](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#56-工具调用节点字段) · [执行状态](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#57-执行状态与异常处理) · [正文与用量](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#58-正文采集与-token-统计)
+[通用字段](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#51-通用字段) · [用户与会话](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#52-用户与会话字段) · [根节点](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#53-根节点字段) · [Agent](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#54-agent-节点字段) · [模型](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#55-模型调用节点字段) · [工具](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#56-工具调用节点字段) · [执行状态](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#57-执行状态与异常处理) · [正文与用量](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#58-正文采集与-token-统计)
 
 ### 5.1 通用字段
 
@@ -250,7 +250,7 @@ ID 不能全零。Protobuf 使用原始字节表示 ID。JSON 中枚举用数字
 
 ## 6. JSON 示例
 
-[消息结构](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#61-消息结构) · [单个模型调用](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#62-单个模型调用) · [完整问答过程](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#63-完整问答过程) · [响应示例](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#64-响应示例)
+[消息结构](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#61-消息结构) · [单个模型调用](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#62-单个模型调用) · [完整问答过程](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#63-完整问答过程) · [响应示例](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#64-响应示例)
 
 ### 6.1 消息结构
 
@@ -366,7 +366,7 @@ ID 不能全零。Protobuf 使用原始字节表示 ID。JSON 中枚举用数字
 
 ### 6.3 完整问答过程
 
-本例开启正文采集，将[调用链中的五个节点](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#3-调用链示例)放在一个请求里，方便逐项比对。实际发送时可以分批。
+本例开启正文采集，将[调用链中的五个节点](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#3-调用链示例)放在一个请求里，方便逐项比对。实际发送时可以分批。
 
 | 节点 | 输入 Token | 输出 Token | 可核对的结果 |
 | --- | ---: | ---: | --- |
@@ -574,7 +574,7 @@ python3 docs/examples/make_trace.py > /tmp/agent-trace.json
 | 执行耗时 | 根节点和各步骤的起止时间与实际记录一致。整轮耗时从 SDK 收到问题算到 Agent 生成最终答案 |
 | Token 用量 | 只有模型节点携带用量，逐次与提供方返回值一致。缺失项省略，整轮没有重复计数 |
 
-[完整 JSON 样例](https://github.com/moshinian/langfuse-otlp-bridge/blob/develop/docs/otlp-integration.md#63-完整问答过程)用于检查字段、层级和计数。真实设备验收以实际执行为准，不要求固定为五个节点、84 Token 或逐字复现示例答复。
+[完整 JSON 样例](https://github.com/moshinian/langfuse-otlp-bridge/blob/main/docs/otlp-integration.md#63-完整问答过程)用于检查字段、层级和计数。真实设备验收以实际执行为准，不要求固定为五个节点、84 Token 或逐字复现示例答复。
 
 ### 7.2 接入与异常场景
 
