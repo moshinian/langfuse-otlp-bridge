@@ -1,6 +1,6 @@
 # Bridge 实施方案与当前状态
 
-更新日期：2026-12-04。一个专用 API 加现有 OpenTelemetry Collector，独立 Stack、独立发布，无数据库或额外通用网关。公网使用独立域名的 HTTPS 反向代理，内网复用集群网络，通过 Nacos SDK 查询和订阅云鉴权实例，Bridge 不注册自身。
+文档整理于 2026-12-11。一个专用 API 加现有 OpenTelemetry Collector，独立 Stack、独立发布，无数据库或额外通用网关。公网使用独立域名的 HTTPS 反向代理，内网复用集群网络，通过 Nacos SDK 查询和订阅云鉴权实例，Bridge 不注册自身。
 
 ## 1. 调用链路
 
@@ -58,12 +58,17 @@ API 容器监听 HTTP 8443，通过宿主机发布端口供 HTTPS 反向代理�
 
 这不是完整的用户配额系统。通过凭据校验不代表正文中的 user.id 已与凭据绑定；可信归属约束另行定义。API 无持久队列，Collector 使用内存队列，不承诺零丢失或 exactly-once。
 
-## 5. 当前验证与发布状态
+## 5. Langfuse 列表展示兼容
 
-- 本次优化的 100 项本地测试通过，覆盖入口边界、双编码转发与展示适配、SDK 缓存更新与空列表、发现与鉴权失败、凭据隔离及启动失败清理；SDK 存在上游 Pydantic 弃用警告。发布前隔离容器已验证真实 Nacos gRPC 发现、无效凭据拒收和 SDK 任务清理；正式发布以 Jenkins 和部署后验收记录为准。
-- 历史记录（12 月 2 日）：PR #5 已合并，Jenkins #4 DEPLOY 成功，镜像版本 `d4601829a727-4`；API 和 Collector 均运行在 161，160 的本项目旧容器已停止。
-- 两个服务均使用 `node.labels.workload == ai-observability` 调度约束，API 经 `suunto_net` 完成真实云鉴权；旧版本注册过 Bridge 的 161 健康实例，无注册版本发布后需确认旧实例已注销或过期。
-- 新公网入口 `https://test-ai-telemetry-bridge.suunto-operations.cn/v1/traces` 已验证缺失 / 无效凭据返回 401、有效凭据合成 JSON 上报返回 200，且 Langfuse 可查询到 5 个 observation、84 tokens。
-- 公网 `/healthz` 返回 200，按当前约定保持可访问。真实 App/SDK、protobuf 经新域名上报、故障场景和容量仍需单独验收，不能用合成样例代替。
+Langfuse 3.150.0 的列表 `compact` 接口只提取消息顶层 `content`，对仅有 `role + parts` 的标准消息可能返回空，完整详情仍有内容。Bridge API 在鉴权及请求体检查后添加派生的 `langfuse.observation.input/output`，不要求客户端发送厂商字段，也不修改原始 `gen_ai.input.messages` / `gen_ai.output.messages`。
 
-具体参数、当前公网入口和发布方法见 [部署文档](deployment.md)，客户端字段契约见 [OTLP 接入文档](otlp-integration.md)。
+- 纯文本 parts 按顺序连接为 `content`，原有 role、parts、finish_reason 等字段完整保留。
+- 包含工具调用、图片或未知 part 时，`content` 使用完整 parts 的 JSON 字符串，便于列表查看；不丢弃结构化内容。
+- 已有消息 `content` 或已有 Langfuse input/output 属性时优先保留；没有消息、空 parts 或无法解析的消息不会生成内容。
+- JSON 与 protobuf 均支持；protobuf 使用官方生成的数据类型，保留未知字段。未发生适配的请求按原字节转发。原始与适配后请求体均受同一大小上限约束，超限返回 413。
+
+该适配随 API 镜像发布，只影响新上报的数据，不回填历史 trace。已有内容的历史记录仍可在详情查看；本来未上报消息的记录不会自动产生输入输出。生产入口、鉴权和 Collector 导出方式保持现有配置。
+
+## 6. 发布与验收记录
+
+历史发布、验证范围与待验收场景统一维护在[部署文档](deployment.md#6-端到端验收与环境记录)。上游开发使用[Langfuse 一期观测需求与上报接入规范](otlp-integration.md)，按实际执行采集标准字段，页面适配由服务端维护。

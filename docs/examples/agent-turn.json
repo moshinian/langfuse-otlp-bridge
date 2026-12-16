@@ -1,0 +1,144 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "suunto-ai-sdk"}},
+          {"key": "service.version", "value": {"stringValue": "1.0"}}
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {"name": "suunto.ai.agent", "version": "1.0"},
+          "spans": [
+            {
+              "traceId": "0123456789abcdef0123456789abcdef",
+              "spanId": "0000000000000001",
+              "name": "chat_turn",
+              "kind": 1,
+              "startTimeUnixNano": "1797379200000000000",
+              "endTimeUnixNano": "1797379200900000000",
+              "attributes": [
+                {"key": "user.id", "value": {"stringValue": "synthetic-owner-test"}},
+                {"key": "session.id", "value": {"stringValue": "demo-sleep-session-01"}},
+                {"key": "gen_ai.conversation.id", "value": {"stringValue": "demo-sleep-session-01"}},
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "invoke_workflow"}},
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"我昨晚睡得怎么样？\"}]}]"}
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"你昨晚睡了 7 小时 32 分，睡眠评分为 85 分。\"}],\"finish_reason\":\"stop\"}]"}
+                }
+              ],
+              "status": {"code": 1}
+            },
+            {
+              "traceId": "0123456789abcdef0123456789abcdef",
+              "spanId": "0000000000000002",
+              "name": "coach.run",
+              "kind": 1,
+              "startTimeUnixNano": "1797379200010000000",
+              "endTimeUnixNano": "1797379200900000000",
+              "attributes": [
+                {"key": "user.id", "value": {"stringValue": "synthetic-owner-test"}},
+                {"key": "session.id", "value": {"stringValue": "demo-sleep-session-01"}},
+                {"key": "gen_ai.conversation.id", "value": {"stringValue": "demo-sleep-session-01"}},
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "invoke_workflow"}},
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"我昨晚睡得怎么样？\"}]}]"}
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"你昨晚睡了 7 小时 32 分，睡眠评分为 85 分。\"}],\"finish_reason\":\"stop\"}]"}
+                }
+              ],
+              "status": {"code": 1},
+              "parentSpanId": "0000000000000001"
+            },
+            {
+              "traceId": "0123456789abcdef0123456789abcdef",
+              "spanId": "0000000000000003",
+              "name": "chat example-model",
+              "kind": 3,
+              "startTimeUnixNano": "1797379200020000000",
+              "endTimeUnixNano": "1797379200200000000",
+              "attributes": [
+                {"key": "user.id", "value": {"stringValue": "synthetic-owner-test"}},
+                {"key": "session.id", "value": {"stringValue": "demo-sleep-session-01"}},
+                {"key": "gen_ai.conversation.id", "value": {"stringValue": "demo-sleep-session-01"}},
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "example-model"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "example-model"}},
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {"stringValue": "[{\"role\":\"system\",\"parts\":[{\"type\":\"text\",\"content\":\"今天是 2026-12-16。请根据睡眠记录回答。\"}]},{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"我昨晚睡得怎么样？\"}]}]"}
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call-1\",\"name\":\"get_sleep_summary\",\"arguments\":{\"date\":\"2026-12-15\"}}],\"finish_reason\":\"tool_calls\"}]"}
+                },
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "30"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "6"}}
+              ],
+              "status": {"code": 1},
+              "parentSpanId": "0000000000000002"
+            },
+            {
+              "traceId": "0123456789abcdef0123456789abcdef",
+              "spanId": "0000000000000004",
+              "name": "get_sleep_summary",
+              "kind": 1,
+              "startTimeUnixNano": "1797379200210000000",
+              "endTimeUnixNano": "1797379200300000000",
+              "attributes": [
+                {"key": "user.id", "value": {"stringValue": "synthetic-owner-test"}},
+                {"key": "session.id", "value": {"stringValue": "demo-sleep-session-01"}},
+                {"key": "gen_ai.conversation.id", "value": {"stringValue": "demo-sleep-session-01"}},
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                {"key": "gen_ai.tool.name", "value": {"stringValue": "get_sleep_summary"}},
+                {"key": "gen_ai.tool.call.id", "value": {"stringValue": "call-1"}},
+                {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": "{\"date\":\"2026-12-15\"}"}},
+                {"key": "gen_ai.tool.call.result", "value": {"stringValue": "{\"duration_minutes\":452,\"score\":85}"}}
+              ],
+              "status": {"code": 1},
+              "parentSpanId": "0000000000000002"
+            },
+            {
+              "traceId": "0123456789abcdef0123456789abcdef",
+              "spanId": "0000000000000005",
+              "name": "chat example-model",
+              "kind": 3,
+              "startTimeUnixNano": "1797379200310000000",
+              "endTimeUnixNano": "1797379200850000000",
+              "attributes": [
+                {"key": "user.id", "value": {"stringValue": "synthetic-owner-test"}},
+                {"key": "session.id", "value": {"stringValue": "demo-sleep-session-01"}},
+                {"key": "gen_ai.conversation.id", "value": {"stringValue": "demo-sleep-session-01"}},
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "example-model"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "example-model"}},
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {"stringValue": "[{\"role\":\"system\",\"parts\":[{\"type\":\"text\",\"content\":\"今天是 2026-12-16。请根据睡眠记录回答。\"}]},{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"我昨晚睡得怎么样？\"}]},{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call-1\",\"name\":\"get_sleep_summary\",\"arguments\":{\"date\":\"2026-12-15\"}}]},{\"role\":\"tool\",\"parts\":[{\"type\":\"tool_call_response\",\"id\":\"call-1\",\"response\":{\"duration_minutes\":452,\"score\":85}}]}]"}
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"你昨晚睡了 7 小时 32 分，睡眠评分为 85 分。\"}],\"finish_reason\":\"stop\"}]"}
+                },
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "40"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}}
+              ],
+              "status": {"code": 1},
+              "parentSpanId": "0000000000000002"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
