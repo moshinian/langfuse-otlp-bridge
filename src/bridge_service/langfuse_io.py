@@ -1,17 +1,27 @@
 """Add Langfuse display attributes without rewriting the source GenAI messages."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import DecodeError
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+from opentelemetry.proto.common.v1.common_pb2 import KeyValue
 
+JSON_TYPE = "application/json"
+PROTOBUF_TYPE = "application/x-protobuf"
 _FIELDS = (
     ("gen_ai.input.messages", "langfuse.observation.input"),
     ("gen_ai.output.messages", "langfuse.observation.output"),
 )
+_IO_KEYS = frozenset(key for pair in _FIELDS for key in pair)
+
+
+def media_type(content_type: str) -> str:
+    if content_type in (JSON_TYPE, PROTOBUF_TYPE):
+        return content_type
+    return content_type.partition(";")[0].strip().lower()
 
 
 def _json(value: object) -> str | None:
@@ -74,28 +84,32 @@ def _display_messages(value: object) -> str | None:
     return _json(result) if changed else None
 
 
-def _additions(attributes: list[dict[str, Any]]) -> list[tuple[str, str]]:
-    result: list[tuple[str, str]] = []
-    keys = [item.get("key") for item in attributes]
+def _additions(attributes: Iterable[dict[str, Any] | KeyValue]) -> Iterator[tuple[str, str]]:
+    fields = {}
+    for item in attributes:
+        key = item.get("key") if isinstance(item, dict) else item.key
+        if isinstance(key, str) and key in _IO_KEYS:
+            # Duplicate sources are ambiguous. Even an empty explicit target wins.
+            fields[key] = None if key in fields else item
     for source, target in _FIELDS:
-        # An explicit vendor value wins, including intentionally empty values.
-        if target in keys or keys.count(source) != 1:
+        item = fields.get(source)
+        if item is None or target in fields:
             continue
-        item = next(item for item in attributes if item.get("key") == source)
+        raw = item.get("value") if isinstance(item, dict) else MessageToDict(item.value)
         try:
-            value = _value(item.get("value"))
+            value = _value(raw)
         except (ValueError, TypeError, KeyError, RecursionError):
             # Collector remains responsible for malformed OTLP; never log message content.
             continue
         # Conversion errors are programming errors, not malformed OTLP decoding.
         display = _display_messages(value)
         if display is not None:
-            result.append((target, display))
-    return result
+            yield target, display
 
 
-def _objects(value: object) -> list[dict[str, Any]]:
-    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+def _objects(value: object) -> Iterator[dict[str, Any]]:
+    if isinstance(value, list):
+        yield from (item for item in value if isinstance(item, dict))
 
 
 def _json_spans(payload: dict[str, Any]) -> Iterator[dict[str, Any]]:
@@ -106,7 +120,7 @@ def _json_spans(payload: dict[str, Any]) -> Iterator[dict[str, Any]]:
 
 def adapt_trace_request(body: bytes, content_type: str) -> bytes:
     """Decode tolerantly; let conversion bugs surface instead of silently skipping adaptation."""
-    if content_type.split(";", 1)[0].strip().lower() == "application/json":
+    if media_type(content_type) == JSON_TYPE:
         try:
             payload = json.loads(body)
         except (ValueError, RecursionError):
@@ -116,11 +130,8 @@ def adapt_trace_request(body: bytes, content_type: str) -> bytes:
         changed = False
         for span in _json_spans(payload):
             attributes = span.get("attributes", [])
-            extra = _additions(_objects(attributes))
-            if extra:
-                attributes.extend(
-                    {"key": key, "value": {"stringValue": value}} for key, value in extra
-                )
+            for key, value in _additions(_objects(attributes)):
+                attributes.append({"key": key, "value": {"stringValue": value}})
                 changed = True
         encoded = _json(payload) if changed else None
         return encoded.encode() if encoded is not None else body
@@ -133,12 +144,7 @@ def adapt_trace_request(body: bytes, content_type: str) -> bytes:
     for resource in request.resource_spans:
         for scope in resource.scope_spans:
             for span in scope.spans:
-                extra = _additions([
-                    {"key": item.key, "value": MessageToDict(item.value)}
-                    for item in span.attributes
-                    if item.key in {key for pair in _FIELDS for key in pair}
-                ])
-                for key, value in extra:
+                for key, value in _additions(span.attributes):
                     span.attributes.add(key=key).value.string_value = value
                     changed = True
     # Native protobuf parsing/serialization retains unknown fields, unlike JSON conversion.

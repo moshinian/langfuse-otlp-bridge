@@ -94,17 +94,22 @@ def test_structured_parts_are_visible_without_losing_fields(encoding, parts):
 
 
 @pytest.mark.parametrize("encoding", ["json", "protobuf"])
-def test_explicit_langfuse_io_wins_and_adaptation_is_idempotent(encoding):
+@pytest.mark.parametrize("conflict", [
+    attribute("langfuse.observation.input", "explicit"),
+    {"key": "langfuse.observation.input", "value": {"stringValue": ""}},
+    attribute("gen_ai.input.messages", [{"role": "user", "parts": [{"type": "image"}]}]),
+])
+def test_conflicting_input_skips_only_input_and_adaptation_is_idempotent(encoding, conflict):
     messages = [{"role": "user", "parts": [{"type": "text", "content": "x"}]}]
     original = trace([
         attribute("gen_ai.input.messages", messages),
-        attribute("langfuse.observation.input", "explicit"),
+        conflict,
         attribute("gen_ai.output.messages", messages),
     ])
     result = adapt(original, encoding)
-    assert attrs(result)[1] == attrs(original)[1]
+    assert attrs(result)[:-1] == attrs(original)
+    assert attrs(result)[-1]["key"] == "langfuse.observation.output"
     assert adapt(result, encoding) == result
-    assert sum(a["key"] == "langfuse.observation.output" for a in attrs(result)) == 1
 
 
 @pytest.mark.parametrize("messages", [

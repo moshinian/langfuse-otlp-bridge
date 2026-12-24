@@ -53,17 +53,15 @@ class Settings:
         return cls(
             collector_endpoint=os.getenv("BRIDGE_COLLECTOR_ENDPOINT", cls.collector_endpoint),
             collector_health_url=os.getenv("BRIDGE_COLLECTOR_HEALTH_URL", cls.collector_health_url),
-            max_request_bytes=int(
-                os.getenv("BRIDGE_MAX_REQUEST_BYTES", str(cls.max_request_bytes))
-            ),
-            max_in_flight=int(os.getenv("BRIDGE_MAX_IN_FLIGHT", str(cls.max_in_flight))),
-            request_timeout=float(os.getenv("BRIDGE_REQUEST_TIMEOUT", str(cls.request_timeout))),
-            cloud_auth_service=os.getenv("BRIDGE_CLOUD_AUTH_SERVICE", ""),
+            max_request_bytes=int(os.getenv("BRIDGE_MAX_REQUEST_BYTES", cls.max_request_bytes)),
+            max_in_flight=int(os.getenv("BRIDGE_MAX_IN_FLIGHT", cls.max_in_flight)),
+            request_timeout=float(os.getenv("BRIDGE_REQUEST_TIMEOUT", cls.request_timeout)),
+            cloud_auth_service=os.getenv("BRIDGE_CLOUD_AUTH_SERVICE", cls.cloud_auth_service),
             cloud_auth_path=os.getenv("BRIDGE_CLOUD_AUTH_PATH", cls.cloud_auth_path),
             cloud_auth_timeout=float(
-                os.getenv("BRIDGE_CLOUD_AUTH_TIMEOUT", str(cls.cloud_auth_timeout))
+                os.getenv("BRIDGE_CLOUD_AUTH_TIMEOUT", cls.cloud_auth_timeout)
             ),
-            nacos_address=os.getenv("NACOS_ADDRESS", ""),
+            nacos_address=os.getenv("NACOS_ADDRESS", cls.nacos_address),
             nacos_namespace=os.getenv("NACOS_NAMESPACE", cls.nacos_namespace),
             nacos_group=os.getenv("NACOS_GROUP", cls.nacos_group),
         )

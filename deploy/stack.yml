@@ -23,10 +23,7 @@ services:
   api:
     image: ${BRIDGE_API_IMAGE:?BRIDGE_API_IMAGE is required}
     environment:
-      BRIDGE_COLLECTOR_ENDPOINT: http://bridge:4318/v1/traces
-      BRIDGE_COLLECTOR_HEALTH_URL: http://bridge:13133/
       BRIDGE_CLOUD_AUTH_SERVICE: ${BRIDGE_CLOUD_AUTH_SERVICE:?cloud auth service is required}
-      BRIDGE_CLOUD_AUTH_PATH: /apiextension/api/agentdata/data/auth
       NACOS_ADDRESS: ${NACOS_ADDRESS:-172.18.0.110:8848}
       NACOS_NAMESPACE: ${NACOS_NAMESPACE:-test}
       NACOS_GROUP: ${NACOS_GROUP:-DEFAULT_GROUP}

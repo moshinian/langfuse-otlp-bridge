@@ -4,9 +4,9 @@ set -euo pipefail
 mode=${1:?relay or manager}
 cd "${2:?release directory}"
 trap 'rm -f worker-key registry-user registry-password runtime.env' EXIT
-read -r version manager worker node registry namespace cloud_network published_port auth_service < release
+read -r version manager worker registry namespace cloud_network published_port auth_service < release
 [[ "$version" =~ ^[0-9A-Za-z_][0-9A-Za-z._-]{0,127}$ ]]
-for host in "$manager" "$worker" "$node" "$registry"; do
+for host in "$manager" "$worker" "$registry"; do
     [[ "$host" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]]
 done
 [[ "$namespace" =~ ^[0-9A-Za-z][0-9A-Za-z_-]*$ ]]
@@ -45,20 +45,15 @@ test -n "$api_container"
 api_pid=$(docker inspect --format '{{.State.Pid}}' "$api_container")
 nsenter -t "$api_pid" -n curl --fail --silent --show-error --max-time 3 \
     --retry 10 --retry-delay 1 --retry-all-errors --retry-max-time 30 http://127.0.0.1:8443/readyz > /dev/null
-# 一次性迁移：新 Swarm 任务健康后，仅清理本项目的旧 Compose 原型。
-if [ -n "$(docker ps -aq --filter label=com.docker.compose.project=langfuse-otlp-bridge)" ]; then
-    cd /opt/langfuse-otlp-bridge
-    REGISTRY= docker compose -p langfuse-otlp-bridge -f deploy/docker-compose.yml down
-fi
 HEALTH
-    printf 'Bridge deployed on %s: %s and %s (private cloud auth via Nacos)\n' "$node" "$image" "$api_image"
+    printf 'Bridge deployed on %s: %s and %s (private cloud auth via Nacos)\n' "$worker" "$image" "$api_image"
     ;;
 manager)
     DOCKER_CONFIG=$(mktemp -d)
     export DOCKER_CONFIG
     trap 'rm -rf "$DOCKER_CONFIG"; rm -f registry-user registry-password runtime.env' EXIT
     cat registry-password | docker login "$registry" -u "$(cat registry-user)" --password-stdin
-    export BRIDGE_IMAGE="$image" BRIDGE_API_IMAGE="$api_image" WORKER_NODE="$node"
+    export BRIDGE_IMAGE="$image" BRIDGE_API_IMAGE="$api_image"
     export BRIDGE_CLOUD_NETWORK="$cloud_network" BRIDGE_PUBLISHED_PORT="$published_port"
     export BRIDGE_CLOUD_AUTH_SERVICE="$auth_service"
     timeout 180 docker stack deploy --with-registry-auth --detach=false -c stack.yml "$stack"
