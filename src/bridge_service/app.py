@@ -17,20 +17,18 @@ from .cloud_auth import CloudAuthUnavailable, naming_client
 from .cloud_auth import authenticate as cloud_authenticate
 from .config import Settings
 from .forwarder import forward
-from .langfuse_io import adapt_trace_request
+from .langfuse_io import JSON_TYPE, PROTOBUF_TYPE, adapt_trace_request, media_type
 
 logger = logging.getLogger(__name__)
 Authenticator = Callable[[str, httpx.AsyncClient], Awaitable[bool]]
+_RPC_CODES = {400: 3, 401: 16, 413: 8, 415: 3, 502: 14, 503: 14, 504: 4}
 
 
-def _error(request: Request, status: int, message: str) -> Response:
-    codes = {400: 3, 401: 16, 413: 8, 415: 3, 502: 14, 503: 14, 504: 4}
-    payload = Status(code=codes[status], message=message)
-    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() == (
-        "application/x-protobuf"
-    ):
-        return Response(payload.SerializeToString(), status, media_type="application/x-protobuf")
-    return Response(MessageToJson(payload), status, media_type="application/json")
+def _error(encoding: str, status: int, message: str) -> Response:
+    payload = Status(code=_RPC_CODES[status], message=message)
+    if encoding == PROTOBUF_TYPE:
+        return Response(payload.SerializeToString(), status, media_type=PROTOBUF_TYPE)
+    return Response(MessageToJson(payload), status, media_type=JSON_TYPE)
 
 
 def create_app(
@@ -82,6 +80,9 @@ def create_app(
 
     @app.post("/v1/traces")
     async def traces(request: Request):
+        content_type = request.headers.get("content-type", "")
+        encoding = media_type(content_type)
+        error = partial(_error, encoding)
         tokens = request.headers.getlist("sttauthorization")
         if (
             len(tokens) != 1
@@ -90,29 +91,23 @@ def create_app(
             or len(tokens[0]) > 8192
             or any(not 32 <= ord(char) < 127 for char in tokens[0])
         ):
-            return _error(request, 401, "STTAuthorization is required and must be valid ASCII")
-        content_type = request.headers.get("content-type", "")
-        if content_type.split(";", 1)[0].strip().lower() not in {
-            "application/json",
-            "application/x-protobuf",
-        }:
-            return _error(request, 415, "Expected OTLP JSON or protobuf")
+            return error(401, "STTAuthorization is required and must be valid ASCII")
+        if encoding not in (JSON_TYPE, PROTOBUF_TYPE):
+            return error(415, "Expected OTLP JSON or protobuf")
         if request.headers.get("content-encoding", "identity").lower() != "identity":
-            return _error(request, 415, "Compressed requests are not supported yet")
+            return error(415, "Compressed requests are not supported yet")
         try:
-            length = (
-                int(request.headers["content-length"]) if "content-length" in request.headers else 0
-            )
+            length = int(request.headers.get("content-length", "0"))
         except ValueError:
-            return _error(request, 400, "Invalid Content-Length")
+            return error(400, "Invalid Content-Length")
         if length < 0:
-            return _error(request, 400, "Invalid Content-Length")
+            return error(400, "Invalid Content-Length")
         if length > settings.max_request_bytes:
-            return _error(request, 413, "Request exceeds size limit")
+            return error(413, "Request exceeds size limit")
         if authenticate is None:
-            return _error(request, 503, "Cloud authentication is not connected")
+            return error(503, "Cloud authentication is not connected")
         if slots.locked():
-            return _error(request, 503, "Receiver is busy")
+            return error(503, "Receiver is busy")
         async with slots:
             try:
                 async with asyncio.timeout(settings.request_timeout):
@@ -122,28 +117,28 @@ def create_app(
                         logger.warning(
                             "Cloud authentication unavailable type=%s", type(exc).__name__
                         )
-                        return _error(request, 503, "Cloud authentication unavailable")
+                        return error(503, "Cloud authentication unavailable")
                     if accepted is not True:
-                        return _error(request, 401, "Invalid user credential")
+                        return error(401, "Invalid user credential")
                     body = bytearray()
                     async for chunk in request.stream():
                         if len(body) + len(chunk) > settings.max_request_bytes:
-                            return _error(request, 413, "Request exceeds size limit")
+                            return error(413, "Request exceeds size limit")
                         body.extend(chunk)
-                    adapted = adapt_trace_request(bytes(body), content_type)
+                    adapted = adapt_trace_request(bytes(body), encoding)
                     if len(adapted) > settings.max_request_bytes:
-                        return _error(request, 413, "Adapted request exceeds size limit")
+                        return error(413, "Adapted request exceeds size limit")
                     return await forward(
                         app.state.client, settings.collector_endpoint, content_type, adapted
                     )
             except httpx.TimeoutException:
-                return _error(request, 504, "Collector timed out")
+                return error(504, "Collector timed out")
             except httpx.HTTPError as exc:
                 logger.warning("Collector unavailable type=%s", type(exc).__name__)
-                return _error(request, 502, "Collector unavailable")
+                return error(502, "Collector unavailable")
             except TimeoutError:
-                return _error(request, 503, "Request timed out")
+                return error(503, "Request timed out")
             except ClientDisconnect:
-                return _error(request, 400, "Request interrupted")
+                return error(400, "Request interrupted")
 
     return app

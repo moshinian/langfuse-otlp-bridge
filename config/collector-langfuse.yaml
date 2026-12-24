@@ -17,9 +17,7 @@ receivers:
     protocols:
       http:
         endpoint: 0.0.0.0:4318
-        # 默认路径 /v1/traces。Android/JVM 发 application/x-protobuf，iOS 发
-        # application/json，同一端点都收。设备不发 gRPC，因此不开 grpc 协议。
-        # Collector 不执行入站鉴权；仅允许 Bridge API 访问，避免绕过云侧鉴权。
+        # /v1/traces 接收 Bridge API 鉴权后的 JSON 和 Protobuf。
 
 processors:
   memory_limiter:
@@ -32,43 +30,28 @@ processors:
     trace_statements:
       - context: span
         statements:
-          # ── R1 观测类型（必做）──────────────────────────────────────
-          # 根 chat_turn 与所有步骤都发 invoke_workflow，Langfuse 类型表里没有这个值，
-          # 不写会退化成普通 span。先全部写成 chain，再把 coach.run 改成 agent。
+          # R1 先映射工作流，再让 coach.run 覆盖为 agent。
           - set(attributes["langfuse.observation.type"], "chain") where attributes["gen_ai.operation.name"] == "invoke_workflow"
           - set(attributes["langfuse.observation.type"], "agent") where name == "coach.run"
 
-          # ── R3 标签（应做）──────────────────────────────────────────
-          # 设备在每个 span 上发 suunto.trace.tags（字符串数组）。
+          # R3 将设备标签映射到 Trace。
           - set(attributes["langfuse.trace.tags"], attributes["suunto.trace.tags"]) where attributes["suunto.trace.tags"] != nil
 
-          # ── R4 整轮用量去重（前提：接入方已导出请求级用量，见接入规范的 Token 用量说明）──
-          # 只处理整轮汇总（turn_total）。先把数值搬进可筛选 metadata，再删除标准用量键，
-          # token 与成本只以请求级 generation 为准。缺少请求级用量时不要启用这一组语句，
-          # 否则整轮 token 会完全消失。
-          # 每个接入方在启用前确认请求级 span 与用量完整，不能只凭样例导出器推断生产接线。
+          # R4 将整轮汇总移到 metadata，避免重复统计 Token。接入方须在每次模型请求上报用量。
           - set(attributes["langfuse.observation.metadata.turn_total_input_tokens"], attributes["gen_ai.usage.input_tokens"]) where attributes["suunto.usage.scope"] == "turn_total" and attributes["gen_ai.usage.input_tokens"] != nil
           - set(attributes["langfuse.observation.metadata.turn_total_output_tokens"], attributes["gen_ai.usage.output_tokens"]) where attributes["suunto.usage.scope"] == "turn_total" and attributes["gen_ai.usage.output_tokens"] != nil
           - set(attributes["langfuse.observation.metadata.turn_total_cached_input_tokens"], attributes["gen_ai.usage.cache_read.input_tokens"]) where attributes["suunto.usage.scope"] == "turn_total" and attributes["gen_ai.usage.cache_read.input_tokens"] != nil
           - delete_matching_keys(attributes, "^gen_ai\\.usage\\.") where attributes["suunto.usage.scope"] == "turn_total"
-          # suunto.usage.*（scope、estimated_cost_usd、llm_calls、tool_calls）保留，作为审计口径。
 
-          # ── R5 取消分级（可选）──────────────────────────────────────
+          # R5 将取消标记为警告。
           - set(attributes["langfuse.observation.level"], "WARNING") where attributes["error.type"] == "cancelled"
 
-          # ── R6 循环与阶段可筛选（应做，依赖含 G2/G3 的 SDK 版本）────────
-          # 未映射的属性会落进 metadata.attributes，能看不能筛；搬到顶层 metadata 才能筛选。
+          # R6 将循环与请求阶段放入顶层 metadata，供 Langfuse 筛选。
           - set(attributes["langfuse.observation.metadata.loop_strategy"], attributes["suunto.agent.loop.strategy"]) where attributes["suunto.agent.loop.strategy"] != nil
           - set(attributes["langfuse.observation.metadata.loop_exit"], attributes["suunto.agent.loop.exit"]) where attributes["suunto.agent.loop.exit"] != nil
           - set(attributes["langfuse.observation.metadata.loop_tool_rounds"], attributes["suunto.agent.loop.tool_rounds"]) where attributes["suunto.agent.loop.tool_rounds"] != nil
           - set(attributes["langfuse.observation.metadata.loop_reused_tool_results"], attributes["suunto.agent.loop.reused_tool_results"]) where attributes["suunto.agent.loop.reused_tool_results"] != nil
           - set(attributes["langfuse.observation.metadata.request_phase"], attributes["suunto.request.phase"]) where attributes["suunto.request.phase"] != nil
-
-          # ── R7 release（可选）──────────────────────────────────────
-          # - set(attributes["langfuse.release"], resource.attributes["service.version"]) where resource.attributes["service.version"] != nil
-
-          # R8 展示兼容由 bridge_service.langfuse_io 生成专用 input/output 属性。
-          # 不直接复制 gen_ai.*.messages：原始 parts 格式仍会触发 Langfuse compact 空白。
 
   batch:
     send_batch_size: 512
@@ -80,7 +63,6 @@ exporters:
     traces_endpoint: "${env:LANGFUSE_TRACES_ENDPOINT}"
     headers:
       Authorization: "${env:LANGFUSE_AUTHORIZATION}"
-      # 不带此头时，直连摄取最多延迟约 10 分钟；自建实例按版本确认是否支持。
       x-langfuse-ingestion-version: "4"
     # 两种入站编码在此统一为 protobuf 发出。
     encoding: proto
@@ -95,8 +77,6 @@ exporters:
       enabled: true
       num_consumers: 4
       queue_size: 5000
-
-  # 二期若同时投递 Braintrust，在这里再加一个 exporter，receiver 不用改。
 
 service:
   extensions: [health_check]

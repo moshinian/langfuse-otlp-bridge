@@ -75,13 +75,14 @@ def test_invalid_credential_header(token):
     asyncio.run(scenario())
 
 
-def test_duplicate_credential_and_protobuf_errors():
+@pytest.mark.parametrize("content_type", ["application/x-protobuf", "Application/X-Protobuf ; v=1"])
+def test_duplicate_credential_and_protobuf_errors(content_type):
     async def scenario():
         async with running() as browser:
             result = await browser.post(
                 "/v1/traces",
                 headers=[
-                    ("Content-Type", "application/x-protobuf"),
+                    ("Content-Type", content_type),
                     ("STTAuthorization", "first"),
                     ("STTAuthorization", "second"),
                 ],
@@ -304,9 +305,11 @@ def test_invalid_settings(kwargs):
         Settings(**kwargs)
 
 
-def test_io_adaptation_runs_after_auth_and_bounds_expanded_payload():
+@pytest.mark.parametrize("content_type", ["application/json", "Application/JSON ; charset=utf-8"])
+def test_io_adaptation_runs_after_auth_and_bounds_expanded_payload(content_type):
     import json
 
+    headers = HEADERS | {"Content-Type": content_type}
     source = {"resourceSpans": [{"scopeSpans": [{"spans": [{"attributes": [{
         "key": "gen_ai.input.messages", "value": {"stringValue": json.dumps([
             {"role": "user", "parts": [{"type": "text", "content": "hello"}]},
@@ -315,6 +318,7 @@ def test_io_adaptation_runs_after_auth_and_bounds_expanded_payload():
     body = json.dumps(source).encode()
 
     def handler(request):
+        assert request.headers["content-type"] == content_type
         attributes = json.loads(request.content)["resourceSpans"][0]["scopeSpans"][0][
             "spans"][0]["attributes"]
         assert attributes[0] == source["resourceSpans"][0]["scopeSpans"][0][
@@ -325,12 +329,12 @@ def test_io_adaptation_runs_after_auth_and_bounds_expanded_payload():
 
     async def scenario():
         async with running(authenticate=accept, handler=handler) as browser:
-            response = await browser.post("/v1/traces", headers=HEADERS, content=body)
+            response = await browser.post("/v1/traces", headers=headers, content=body)
             assert response.status_code == 200
         async with running(
             authenticate=accept, settings=Settings(max_request_bytes=len(body)),
         ) as browser:
-            response = await browser.post("/v1/traces", headers=HEADERS, content=body)
+            response = await browser.post("/v1/traces", headers=headers, content=body)
             assert response.status_code == 413
 
     asyncio.run(scenario())

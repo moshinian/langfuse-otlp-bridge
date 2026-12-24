@@ -23,7 +23,7 @@ API 的容器端口为 8443（HTTP），发布宿主机端口默认也是 8443�
 
 作业：`suunto-ai-cn-test/langfuse_otlp_bridge_test`，使用 Pipeline from SCM：
 
-- 仓库：`https://github.com/moshinian/langfuse-otlp-bridge.git`。
+- 仓库：`https://dev.azure.com/suuntocloud/suunto-ai-platform/_git/langfuse-otlp-bridge`。
 - Branch Specifier：`*/main`。
 - Script Path：`Jenkinsfile`。
 - 开发在 `develop`，通过 PR 合并到 `main` 后供 Job 使用。
@@ -61,7 +61,7 @@ LANGFUSE_AUTHORIZATION=Basic <项目PublicKey:SecretKey的Base64编码>
 - [stack.yml](../deploy/stack.yml)：两个单副本服务、`node.labels.workload == ai-observability` 标签约束和独立 overlay 网络；Collector 限制 1 CPU / 768 MiB，API 限制 0.5 CPU / 256 MiB。API 接入集群网络并发布宿主机端口，不接收 Collector 的密钥文件。
 - [deploy.sh](../deploy/deploy.sh)：跳板机将小型发布包交给 Manager，由 Manager 登录 VPC registry 并执行原生 `docker stack deploy --with-registry-auth --detach=false`。部署最长等待 180 秒，再分别在任务网络内探测 Collector `13133` 和 API `8443/readyz`。
 
-公网 push 与 VPC pull 沿用现有 ACR。主机、节点、registry 和本项目控制目录集中在 Jenkinsfile 的 environment 段；后续换机器修改这些部署配置和对应 SSH 凭据即可，不改 Collector 或其他业务项目。
+公网推送与 VPC 拉取沿用现有 ACR。Jenkinsfile 的 `WORKER_HOST` 指定健康检查主机，Swarm 按 Stack 中的节点标签调度。发布只更新本项目 Stack，不清理 Compose 容器。
 
 部署检查构建 / 配置、Swarm 任务收敛及两个进程存活。API 就绪与进程存活分开，未配置鉴权服务时未就绪；部署检查成功不代表真实鉴权或 Langfuse 写入成功，需另外完成端到端验收。当前发布与验收记录见第 6 节。
 
@@ -89,7 +89,7 @@ curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' http:
 
 展示兼容由 API 完成：为标准 `parts` 消息添加 Langfuse input/output 属性，原始消息保留。原始及适配后请求体均受 `BRIDGE_MAX_REQUEST_BYTES` 限制；需要发布新 API 镜像后生效，不回填旧记录。
 
-API 可配置 `BRIDGE_COLLECTOR_ENDPOINT`、`BRIDGE_COLLECTOR_HEALTH_URL`、`BRIDGE_MAX_REQUEST_BYTES`（默认 1048576）、`BRIDGE_MAX_IN_FLIGHT`（默认 16）、`BRIDGE_REQUEST_TIMEOUT`（默认 30 秒）。本地 Compose 可调整这些保护参数及下述云鉴权配置，不向 API 注入 Langfuse 密钥。
+Compose 和 Swarm 共用 [Settings](../src/bridge_service/config.py) 中的 Collector 默认地址。单独运行 API 时可通过 `BRIDGE_COLLECTOR_ENDPOINT` 和 `BRIDGE_COLLECTOR_HEALTH_URL` 覆盖。请求限制为 `BRIDGE_MAX_REQUEST_BYTES`（默认 1048576）、`BRIDGE_MAX_IN_FLIGHT`（默认 16）、`BRIDGE_REQUEST_TIMEOUT`（默认 30 秒）。本地 Compose 可调整这些限制及下述云鉴权配置，不向 API 注入 Langfuse 密钥。
 
 直接运行 API：
 
@@ -114,7 +114,7 @@ Nacos 配置仅保留 `NACOS_ADDRESS`、`NACOS_NAMESPACE`、`NACOS_GROUP`，默�
 
 SDK 使用客户端 gRPC 端口，默认是 `NACOS_ADDRESS` 端口加 1000：当前 `172.18.0.110:8848` 对应 `172.18.0.110:9848`。网络策略必须允许该端口及云鉴权实例的 HTTP 端口；仅能访问 Nacos HTTP 8848 不足以运行 SDK。首次连接和每次实例查询受 `BRIDGE_CLOUD_AUTH_TIMEOUT` 约束；启动连接失败由 Swarm 的既有重启策略恢复，不带着未初始化客户端接收流量。
 
-Jenkinsfile 集中维护 `BRIDGE_CLOUD_NETWORK=suunto_net`、`BRIDGE_PUBLISHED_PORT=8443`、`BRIDGE_CLOUD_AUTH_SERVICE=cloud-application-apiextension` 及目标节点。宿主机 IP 用于部署健康检查，不作为 Nacos 注册地址。迁移环境时调整这些参数及 Nacos 地址、命名空间和分组。确认发布端口未占用，外部网络已存在，且 HTTPS 反向代理能连接宿主机内网端口；API 向鉴权实例出站只走集群网络。
+Jenkinsfile 集中维护 `BRIDGE_CLOUD_NETWORK=suunto_net`、`BRIDGE_PUBLISHED_PORT=8443` 和 `BRIDGE_CLOUD_AUTH_SERVICE=cloud-application-apiextension`。迁移环境时调整这些参数及 Nacos 地址、命名空间和分组。确认发布端口未占用，外部网络已存在，且 HTTPS 反向代理能连接宿主机内网端口。API 向鉴权实例出站只走集群网络。
 
 ### 当前公网入口（运维维护）
 
@@ -135,18 +135,15 @@ API 请求体默认上限为 1 MiB，并发上限为 16；反向代理的正文�
 
 ## 5. 运行和回滚
 
-### 从 160 迁移至 161
+### Swarm 发布检查
 
-本项目继续使用原 Jenkins Job、Swarm Manager 和 `langfuse-otlp-bridge` Stack。两个服务仅调度到带有 `workload=ai-observability` 标签的节点；管理员需确保该标签只属于 161。标签约束限制服务的运行位置，Jenkins 自身仍在原执行节点运行。
-
-PR 合并到 `main` 后，先更新上述 Jenkins Secret file，再执行 `RELEASE_ACTION=DEPLOY`。发布前不要手动停止 160 的 Bridge；同一 Stack 更新调度位置时，旧任务由 Swarm 替换，切换期间可能短暂中断，不承诺无损切换。
+发布前确认只有 161 带有 `workload=ai-observability` 标签，且 Jenkins Secret file 指向目标 Langfuse 项目。PR 合并到 `main` 后，通过 `RELEASE_ACTION=DEPLOY` 更新原 Stack。
 
 发布后逐项确认：
 
 1. Collector 和 API 两个任务均运行在 161，Collector 健康且 API `/readyz` 返回 200。
-2. 本次无注册版本发布后，旧 Bridge 临时实例应随旧进程退出注销或过期，不应再产生新的 Bridge 注册实例；云鉴权服务自身的注册仍须保留。不要手动删除其他服务实例。
-3. API 经 `suunto_net` 发现并调用云鉴权服务，真实有效凭据通过、无效凭据拒绝；合成 trace 能在新 Langfuse 项目查到。
-4. 161 验收成功后，检查 160 不再运行本项目 API / Collector。Swarm 的历史任务记录可以保留，不应再有运行中的旧任务；如有本项目旧 Compose 原型残留，再单独清理。其他项目服务、镜像和数据卷不属于清理范围。
+2. Bridge 只查询和订阅云鉴权服务，不向 Nacos 注册自身。
+3. API 经 `suunto_net` 调用云鉴权服务，有效凭据通过、无效凭据拒绝，合成 trace 能在目标 Langfuse 项目查到。
 
 `/readyz` 只验证鉴权适配器装配和 Collector 健康，不能替代真实云鉴权与数据送达验收。无法从本地登录 Manager 时，可依据 Jenkins 的发布结果和目标节点检查确认；无法确认的项目需明确记录。
 
@@ -193,7 +190,7 @@ docker service logs --tail 100 langfuse-otlp-bridge_api
 
 1. 当前 R4 要求请求级 span 和用量，先确认接入方满足[接入规范](otlp-integration.md)的请求级用量约定。
 2. 使用 [make_trace.py](examples/make_trace.py) 及实际 protobuf exporter 验证 ID、层级、字段改写、消息、工具与用量。合成样例去重后合计 84 tokens。
-3. 验证目标 Langfuse 的项目密钥、OTLP 接口和实际 trace 可见性，确认 ingestion v4 支持；R7 保持注释；输入输出展示兼容由 API 处理，详见[展示兼容说明](implementation-plan.md#5-langfuse-列表展示兼容)。
+3. 验证目标 Langfuse 的项目密钥、OTLP 接口和实际 trace 可见性，确认 ingestion v4 支持。输入输出展示兼容由 API 处理，详见[展示兼容说明](implementation-plan.md#5-langfuse-列表展示兼容)。
 4. 云鉴权和公网 JSON 链路已验证，可开展 App 联调；继续验证超时、过载及防绕过行为。
 5. 使用双端真实 App / SDK 构建验收完整回合，记录版本、trace ID、HTTP / partial-success 和内容核对结果。
 

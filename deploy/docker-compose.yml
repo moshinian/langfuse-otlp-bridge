@@ -15,8 +15,6 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.bridge
     environment:
-      BRIDGE_COLLECTOR_ENDPOINT: http://bridge:4318/v1/traces
-      BRIDGE_COLLECTOR_HEALTH_URL: http://bridge:13133/
       BRIDGE_MAX_REQUEST_BYTES: ${BRIDGE_MAX_REQUEST_BYTES:-1048576}
       BRIDGE_MAX_IN_FLIGHT: ${BRIDGE_MAX_IN_FLIGHT:-16}
       BRIDGE_REQUEST_TIMEOUT: ${BRIDGE_REQUEST_TIMEOUT:-30}
